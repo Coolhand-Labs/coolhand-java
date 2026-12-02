@@ -8,7 +8,6 @@ import com.coolhandlabs.coolhand.model.DownloadedClientFile;
 import com.coolhandlabs.coolhand.model.ListClientFilesParams;
 import com.coolhandlabs.coolhand.model.Page;
 import java.io.ByteArrayOutputStream;
-import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Optional;
@@ -163,14 +162,8 @@ public final class ClientFileService extends BaseService {
             log.info("🚫 DRY RUN: Skipping updateClientFileStatus for client file " + id);
             return CompletableFuture.completedFuture(Optional.empty());
         }
-        HttpRequest request = request(url)
-                .header("Content-Type", "application/json")
-                .header("Accept", "application/json")
-                .method("PATCH", HttpRequest.BodyPublishers.ofString(
-                        Json.stringify(Map.of("client_file", Map.of("status", status))), StandardCharsets.UTF_8))
-                .build();
-        return fetchOrThrow(request, "Client file request failed")
-                .thenApply(text -> Optional.of(ClientFile.fromJson(parseJsonObject(text, "Client file"))));
+        return sendJson(url, "PATCH", Map.of("client_file", Map.of("status", status)), "Client file")
+                .thenApply(r -> Optional.of(ClientFile.fromJson(r.body())));
     }
 
     public Optional<ClientFile> updateClientFileStatus(String id, String status) {

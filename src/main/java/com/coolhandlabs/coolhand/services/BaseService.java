@@ -390,9 +390,14 @@ public abstract class BaseService {
 
     /** GETs {@code url} and parses the JSON body, keeping the headers (e.g. for pagination). */
     protected CompletableFuture<JsonWithHeaders> getJsonWithHeaders(String url, String noun) {
+        return getJsonWithHeaders(url, noun, requestTimeout);
+    }
+
+    /** {@link #getJsonWithHeaders(String, String)} with {@code timeout} in place of the configured one. */
+    protected CompletableFuture<JsonWithHeaders> getJsonWithHeaders(String url, String noun, Duration timeout) {
         HttpRequest request;
         try {
-            request = request(url).header("Accept", "application/json").GET().build();
+            request = request(url).timeout(timeout).header("Accept", "application/json").GET().build();
         } catch (IllegalArgumentException e) {
             return CompletableFuture.failedFuture(new CoolhandException(noun + " request failed: " + describeError(e)));
         }
@@ -408,42 +413,65 @@ public abstract class BaseService {
     protected record Upserted(JsonNode record, boolean created) {}
 
     /**
-     * {@code PUT <endpoint>/by_key/<key>}: each {@code /}-separated segment percent-encoded on its
-     * own. Validates the key first (so a dry run rejects what a live run would), then resolves to
-     * empty on a dry run.
+     * Sends {@code body} as JSON with {@code method} ({@code POST}, {@code PUT}, {@code PATCH}) and
+     * returns the response text, failing like {@link #fetchWithHeaders}.
      */
-    protected CompletableFuture<Optional<Upserted>> putByKey(String key, Map<String, Object> body, String noun) {
+    protected CompletableFuture<RawResponse> sendJsonText(String url, String method, String body, String noun) {
+        HttpRequest request = request(url)
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json")
+                .method(method, HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+        return fetchWithHeaders(request, noun + " request failed");
+    }
+
+    /** {@link #sendJsonText} for an unserialised body, parsing the JSON object that comes back. */
+    protected CompletableFuture<JsonWithHeaders> sendJson(String url, String method, Object body, String noun) {
+        return sendJsonText(url, method, Json.stringify(body), noun)
+                .thenApply(raw -> new JsonWithHeaders(parseJsonObject(raw.text(), noun), raw.headers(), raw.status()));
+    }
+
+    /**
+     * {@code <endpoint>/by_key/<key>}: each {@code /}-separated segment percent-encoded on its own, so
+     * {@code Parser#call/squish:L2} becomes {@code Parser%23call/squish%3AL2}.
+     *
+     * @param context prefixes the error message, e.g. {@code "Workload upsert"}
+     * @throws IllegalArgumentException for a blank key or an empty, {@code .} or {@code ..} segment,
+     *     which URL resolution would drop and so retarget the request
+     */
+    protected String buildByKeyUrl(String key, String context) {
         if (key == null) {
-            throw new IllegalArgumentException(noun + " upsert: key must be a non-empty string");
+            throw new IllegalArgumentException(context + ": key must be a non-empty string");
         }
         String problem = EntityKeys.keyProblem(key);
         if (problem != null) {
-            throw new IllegalArgumentException(noun + " upsert: key " + problem + " (got: \"" + key + "\")");
+            throw new IllegalArgumentException(context + ": key " + problem + " (got: \"" + key + "\")");
         }
-        String[] segments = key.split("/", -1);
         StringBuilder encoded = new StringBuilder();
-        for (String segment : segments) {
+        for (String segment : key.split("/", -1)) {
             if (segment.equals(".") || segment.equals("..")) {
                 throw new IllegalArgumentException(
-                        noun + " upsert: key must not contain \".\" or \"..\" path segments (got: \"" + key + "\")");
+                        context + ": key must not contain \".\" or \"..\" path segments (got: \"" + key + "\")");
             }
             if (encoded.length() > 0) {
                 encoded.append('/');
             }
             encoded.append(JsText.encodeURIComponent(segment));
         }
-        String url = apiEndpoint + "/by_key/" + encoded;
+        return apiEndpoint + "/by_key/" + encoded;
+    }
+
+    /**
+     * {@code PUT <endpoint>/by_key/<key>} (see {@link #buildByKeyUrl}). Validates the key first (so a
+     * dry run rejects what a live run would), then resolves to empty on a dry run.
+     */
+    protected CompletableFuture<Optional<Upserted>> putByKey(String key, Map<String, Object> body, String noun) {
+        String url = buildByKeyUrl(key, noun + " upsert");
         if (dryRun) {
             log.info("🚫 DRY RUN: Skipping " + noun.toLowerCase(java.util.Locale.ROOT) + " upsert for key \"" + key + "\"");
             return CompletableFuture.completedFuture(Optional.empty());
         }
-        HttpRequest request = request(url)
-                .header("Content-Type", "application/json")
-                .header("Accept", "application/json")
-                .PUT(HttpRequest.BodyPublishers.ofString(Json.stringify(body), StandardCharsets.UTF_8))
-                .build();
-        return fetchWithHeaders(request, noun + " request failed").thenApply(raw ->
-                Optional.of(new Upserted(parseJsonObject(raw.text(), noun), raw.status() == 201)));
+        return sendJson(url, "PUT", body, noun).thenApply(r -> Optional.of(new Upserted(r.body(), r.status() == 201)));
     }
 
     /**
@@ -534,6 +562,11 @@ public abstract class BaseService {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /** A warning with the SDK prefix, shown unless {@code silent}. */
+    protected void warn(String message) {
+        log.warnUnlessSilent("[coolhand-java] ⚠️ " + message);
+    }
 
     protected void logSeparator() {
         log.info("═".repeat(60));

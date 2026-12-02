@@ -1,0 +1,303 @@
+package com.coolhandlabs.coolhand.services;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.coolhandlabs.coolhand.CoolhandHttpException;
+import com.coolhandlabs.coolhand.DeclaredExperiment;
+import com.coolhandlabs.coolhand.model.Experiment;
+import com.coolhandlabs.coolhand.model.ExperimentRevision;
+import com.coolhandlabs.coolhand.model.ExperimentStatusInfo;
+import com.coolhandlabs.coolhand.model.ListExperimentsParams;
+import com.coolhandlabs.coolhand.model.Page;
+import com.coolhandlabs.coolhand.model.RegisterExperimentArm;
+import com.coolhandlabs.coolhand.model.RegisterExperimentParams;
+import com.coolhandlabs.coolhand.model.UpdateExperimentParams;
+import com.coolhandlabs.coolhand.support.FakeServer;
+import com.coolhandlabs.coolhand.support.LogCapture;
+import com.coolhandlabs.coolhand.support.TestSupport;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+class ExperimentServiceTest {
+    private static final String SUMMARY = "{\"id\":\"exp_1\",\"key\":\"checkout-copy\",\"name\":\"Shorter copy\","
+            + "\"hypothesis\":null,\"kind\":\"custom\",\"origin\":\"api\",\"status\":\"running\","
+            + "\"primary_metric\":\"feedback\",\"workload_id\":null,\"started_at\":\"2026-12-01T00:00:00Z\","
+            + "\"evaluate_at\":\"2026-12-21T00:00:00Z\",\"ended_at\":null,\"evaluated_at\":null,\"verdict\":null,"
+            + "\"recommended_arm_key\":null,\"arms\":[{\"key\":\"control\",\"name\":\"Control\",\"role\":\"champion\","
+            + "\"arm_type\":\"template\",\"template_id\":\"tpl_1\",\"declared\":null},{\"key\":\"short\",\"name\":\"short\","
+            + "\"role\":\"challenger\",\"arm_type\":\"metadata_tag\",\"template_id\":null,"
+            + "\"declared\":{\"experiment\":{\"key\":\"checkout-copy\",\"arm\":\"short\"}}}]";
+    private static final String DETAIL = SUMMARY + ",\"result\":{\"window\":{},\"metrics\":{}},\"revisions\":[]}";
+    private static final String STATUS = "{\"key\":\"TicketTriage#call/haiku\",\"status\":\"running\","
+            + "\"started_at\":\"2026-12-01T00:00:00Z\",\"evaluate_at\":\"2026-12-08T00:00:00Z\",\"ended_at\":null,"
+            + "\"revisions\":[{\"fingerprint\":\"3f9a\",\"status\":\"concluded\",\"traffic_percent\":20.0,"
+            + "\"registered_at\":\"2026-12-01T00:00:01Z\",\"ended_at\":\"2026-12-02T00:00:00Z\"}]}";
+
+    private final FakeServer api = new FakeServer();
+
+    @AfterEach
+    void close() {
+        api.close();
+    }
+
+    private ServiceConfig.Builder config() {
+        return ServiceConfig.builder().apiKey(TestSupport.API_KEY).baseUrl(api.baseUrl());
+    }
+
+    private ExperimentService service() {
+        return new ExperimentService(config().build());
+    }
+
+    @Test
+    void targetsTheExperimentsEndpoint() {
+        assertEquals(api.baseUrl() + "/api/v2/experiments", service().getApiEndpoint());
+    }
+
+    @Test
+    void listSendsTheFiltersWithThePrivateKeyAndReadsPaginationFromTheHeaders() {
+        api.on("/api/v2/experiments", FakeServer.json(200, "[" + SUMMARY + "}]",
+                Map.of("X-Page", "2", "X-Per-Page", "10", "X-Total-Count", "11", "X-Total-Pages", "2")));
+        Page<Experiment> page = service().listExperiments(ListExperimentsParams.builder().status("running")
+                .origin("squishling").kind("model").workloadId("wkl_1").page(2).per(10).build());
+
+        FakeServer.Received r = api.take();
+        assertEquals("/api/v2/experiments?status=running&origin=squishling&kind=model&workload_id=wkl_1&page=2&per=10",
+                r.target());
+        assertEquals(TestSupport.API_KEY, r.header("X-API-Key"));
+        assertEquals(2, page.pagination().currentPage());
+        assertEquals(11, page.pagination().totalCount());
+        assertFalse(page.pagination().hasNextPage());
+
+        Experiment e = page.items().get(0);
+        assertEquals("exp_1", e.id());
+        assertEquals("feedback", e.primaryMetric());
+        assertNull(e.hypothesis());
+        assertNull(e.result());
+        assertEquals(List.of(), e.revisions());
+        assertEquals("tpl_1", e.arms().get(0).templateId());
+        assertNull(e.arms().get(0).declared());
+        assertEquals(DeclaredExperiment.of("checkout-copy", "short"), e.arms().get(1).declared());
+        assertEquals("metadata_tag", e.arms().get(1).armType());
+    }
+
+    @Test
+    void listSendsNoQueryWithoutParams() {
+        api.on("/api/v2/experiments", FakeServer.json(200, "[]"));
+        service().listExperiments(null);
+        assertEquals("/api/v2/experiments", api.take().target());
+    }
+
+    @Test
+    void listThrowsWithTheStatusForAnUnknownFilter() {
+        api.on("/api/v2/experiments", FakeServer.json(422, "{\"errors\":{\"status\":[\"is not included in the list\"]}}"));
+        CoolhandHttpException e = assertThrows(CoolhandHttpException.class,
+                () -> service().listExperiments(ListExperimentsParams.builder().status("paused").build()));
+        assertEquals(422, e.status());
+    }
+
+    @Test
+    void getReadsTheDetailByHashid() {
+        api.on("/api/v2/experiments/", FakeServer.json(200, DETAIL));
+        Experiment e = service().getExperiment("exp_1");
+        assertEquals("/api/v2/experiments/exp_1", api.take().target());
+        assertTrue(e.result().has("metrics"));
+        assertEquals("exp_1", e.raw().get("id").asText());
+
+        api.on("/api/v2/experiments/", FakeServer.json(404, "{\"errors\":{}}"));
+        assertEquals(404, assertThrows(CoolhandHttpException.class, () -> service().getExperiment("other")).status());
+        assertThrows(IllegalArgumentException.class, () -> service().getExperiment(" "));
+        assertThrows(IllegalArgumentException.class, () -> service().getExperiment(".."));
+    }
+
+    @Test
+    void getByKeyEncodesEachSegmentAndKeepsTheSlashes() {
+        api.on("/api/v2/experiments/by_key/", FakeServer.json(200, DETAIL));
+        service().getExperimentByKey("TicketTriage#call/x?");
+        assertEquals("/api/v2/experiments/by_key/TicketTriage%23call/x%3F", api.take().path());
+
+        for (String key : new String[] {"a/", "a//b", "a/../b", "./a", "", " "}) {
+            assertThrows(IllegalArgumentException.class, () -> service().getExperimentByKey(key), key);
+        }
+        assertThrows(IllegalArgumentException.class, () -> service().getExperimentByKey(null));
+        assertNull(api.poll(Duration.ofMillis(100)));
+    }
+
+    @Test
+    void registerPostsOnlyTheGivenFieldsWithInstantsAsIso8601() {
+        api.on("/api/v2/experiments", FakeServer.json(201, DETAIL));
+        Experiment e = service().registerExperiment(RegisterExperimentParams.builder()
+                .key("checkout-copy").name("Shorter copy").hypothesis("Shorter is better").primaryMetric("feedback")
+                .evaluateAt(Instant.parse("2026-12-21T00:00:00Z")).startedAt("2026-12-01T00:00:00Z")
+                .arms(RegisterExperimentArm.champion("control").withTemplateId("tpl_1"),
+                        RegisterExperimentArm.challenger("short").withName("Short"),
+                        RegisterExperimentArm.challenger("long").withTemplateExternalKey("Checkout#copy/long"))
+                .build()).orElseThrow();
+
+        FakeServer.Received r = api.take();
+        assertEquals("POST", r.method());
+        assertEquals("/api/v2/experiments", r.path());
+        assertEquals("application/json", r.header("Content-Type"));
+        assertEquals(TestSupport.json("{\"experiment\":{\"key\":\"checkout-copy\",\"name\":\"Shorter copy\","
+                + "\"hypothesis\":\"Shorter is better\",\"primary_metric\":\"feedback\","
+                + "\"started_at\":\"2026-12-01T00:00:00Z\",\"evaluate_at\":\"2026-12-21T00:00:00.000Z\","
+                + "\"arms\":[{\"key\":\"control\",\"role\":\"champion\",\"template_id\":\"tpl_1\"},"
+                + "{\"key\":\"short\",\"role\":\"challenger\",\"name\":\"Short\"},"
+                + "{\"key\":\"long\",\"role\":\"challenger\",\"template_external_key\":\"Checkout#copy/long\"}]}}"), r.json());
+        assertEquals("checkout-copy", e.key());
+    }
+
+    @Test
+    void registerThrowsWithTheFieldErrorsOnA422() {
+        api.on("/api/v2/experiments", FakeServer.json(422, "{\"errors\":{\"arms\":[\"needs exactly one champion\"]}}"));
+        CoolhandHttpException e = assertThrows(CoolhandHttpException.class,
+                () -> service().registerExperiment(RegisterExperimentParams.builder().key("k").name("n")
+                        .evaluateAt("2026-12-21T00:00:00Z").arms(RegisterExperimentArm.challenger("a")).build()));
+        assertEquals(422, e.status());
+        assertTrue(e.getMessage().contains("needs exactly one champion"));
+    }
+
+    @Test
+    void registerRejectsBadArgumentsBeforeSending() {
+        assertThrows(IllegalArgumentException.class, () -> service().registerExperiment(null));
+        assertThrows(IllegalArgumentException.class, () -> new RegisterExperimentParams("k", "n", 42, List.of(),
+                null, null, null, null, null));
+        assertNull(api.poll(Duration.ofMillis(100)));
+    }
+
+    @Test
+    void registerAndUpdateSendNothingOnADryRun() {
+        ExperimentService dry = new ExperimentService(config().dryRun(true).build());
+        assertTrue(dry.registerExperiment(RegisterExperimentParams.builder().key("k").build()).isEmpty());
+        assertTrue(dry.updateExperiment("exp_1", UpdateExperimentParams.builder().status("cancelled").build()).isEmpty());
+        assertThrows(IllegalArgumentException.class,
+                () -> dry.updateExperiment(" ", UpdateExperimentParams.builder().build()));
+        assertNull(api.poll(Duration.ofMillis(100)));
+    }
+
+    @Test
+    void updatePatchesOnlyTheGivenFields() {
+        api.on("/api/v2/experiments/", FakeServer.json(200, DETAIL));
+        service().updateExperiment("exp_1", UpdateExperimentParams.builder().status("concluded")
+                .evaluateAt(Instant.parse("2026-12-30T00:00:00Z")).build());
+        FakeServer.Received r = api.take();
+        assertEquals("PATCH", r.method());
+        assertEquals("/api/v2/experiments/exp_1", r.path());
+        assertEquals(TestSupport.json("{\"experiment\":{\"evaluate_at\":\"2026-12-30T00:00:00.000Z\",\"status\":\"concluded\"}}"),
+                r.json());
+
+        api.on("/api/v2/experiments/", FakeServer.json(422, "{\"errors\":{\"status\":[\"can't be reopened\"]}}"));
+        assertEquals(422, assertThrows(CoolhandHttpException.class,
+                () -> service().updateExperiment("exp_1", UpdateExperimentParams.builder().status("running").build())).status());
+    }
+
+    // ------------------------------------------------------------------ experimentStatus
+
+    @Test
+    void statusReadsTheIngestKeyBodyByKey() {
+        api.on("/api/v2/experiments/by_key/", FakeServer.json(200, STATUS));
+        ExperimentStatusInfo status = service().experimentStatus("TicketTriage#call/haiku").orElseThrow();
+        assertEquals("/api/v2/experiments/by_key/TicketTriage%23call/haiku", api.take().path());
+        assertEquals("running", status.status());
+        assertNull(status.endedAt());
+        assertEquals(List.of(new ExperimentRevision("3f9a", "concluded", 20.0, "2026-12-01T00:00:01Z",
+                "2026-12-02T00:00:00Z")), status.revisions());
+    }
+
+    @Test
+    void statusProjectsAPrivateKeyDetailBodyOntoTheSameFields() {
+        api.on("/api/v2/experiments/by_key/", FakeServer.json(200, DETAIL));
+        assertEquals(new ExperimentStatusInfo("checkout-copy", "running", "2026-12-01T00:00:00Z", "2026-12-21T00:00:00Z",
+                null, List.of()), service().experimentStatus("checkout-copy").orElseThrow());
+    }
+
+    @Test
+    void statusIsEmptyWithoutWarningOnA404() {
+        api.on("/api/v2/experiments/by_key/", FakeServer.json(404, "{\"errors\":{}}"));
+        try (LogCapture logs = new LogCapture()) {
+            assertTrue(new ExperimentService(config().silent(false).build()).experimentStatus("unknown").isEmpty());
+            assertEquals(List.of(), logs.warningsContaining("experimentStatus"));
+        }
+    }
+
+    @Test
+    void statusIsEmptyAndWarnsOnAServerErrorANetworkErrorOrABadBody() {
+        try (LogCapture logs = new LogCapture()) {
+            api.on("/api/v2/experiments/by_key/", FakeServer.json(500, "{}"));
+            assertTrue(new ExperimentService(config().silent(false).build()).experimentStatus("a").isEmpty());
+            api.on("/api/v2/experiments/by_key/", FakeServer.json(200, "{\"key\":\"b\",\"status\":\"paused\"}"));
+            assertTrue(new ExperimentService(config().silent(false).build()).experimentStatus("b").isEmpty());
+            ExperimentService unreachable = new ExperimentService(config().silent(false).baseUrl("http://127.0.0.1:1").build());
+            assertTrue(unreachable.experimentStatus("c").isEmpty());
+            assertEquals(3, logs.warningsContaining("experimentStatus").size(), logs.warnings().toString());
+            assertTrue(logs.warnings().stream().noneMatch(w -> w.contains(TestSupport.API_KEY)));
+        }
+    }
+
+    @Test
+    void statusGivesUpAfterTheRequestTimeoutWhenLowerThanFiveSeconds() {
+        CountDownLatch release = new CountDownLatch(1);
+        api.on("/api/v2/experiments/by_key/", (req, ex) -> {
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            FakeServer.json(200, STATUS).respond(req, ex);
+        });
+        ExperimentService s = new ExperimentService(config().requestTimeout(Duration.ofMillis(200)).build());
+        long start = System.nanoTime();
+        assertTrue(s.experimentStatus("slow").isEmpty());
+        assertTrue(Duration.ofNanos(System.nanoTime() - start).compareTo(Duration.ofSeconds(3)) < 0);
+        release.countDown();
+        assertEquals(Duration.ofSeconds(5), ExperimentService.STATUS_TIMEOUT);
+    }
+
+    @Test
+    void statusIsEmptyForAnUnusableKeyWithoutSending() {
+        assertTrue(service().experimentStatus("a//b").isEmpty());
+        assertTrue(service().experimentStatus(null).isEmpty());
+        assertNull(api.poll(Duration.ofMillis(100)));
+    }
+
+    @Test
+    void statusCachesAnAnswerFor60SecondsAndAFailureFor5AndSharesARequestInFlight() {
+        AtomicLong now = new AtomicLong();
+        ExperimentService s = new ExperimentService(config().build(), now::get);
+        api.on("/api/v2/experiments/by_key/", FakeServer.json(200, STATUS));
+
+        CompletableFuture<Optional<ExperimentStatusInfo>> first = s.experimentStatusAsync("k");
+        assertSame(first, s.experimentStatusAsync("k"));
+        assertTrue(first.join().isPresent());
+        api.take();
+        now.addAndGet(Duration.ofSeconds(59).toNanos());
+        assertTrue(s.experimentStatus("k").isPresent());
+        assertNull(api.poll(Duration.ofMillis(100)));
+        now.addAndGet(Duration.ofSeconds(2).toNanos());
+        assertTrue(s.experimentStatus("k").isPresent());
+        api.take();
+
+        api.on("/api/v2/experiments/by_key/", FakeServer.json(404, "{}"));
+        assertTrue(s.experimentStatus("missing").isEmpty());
+        api.take();
+        now.addAndGet(Duration.ofSeconds(4).toNanos());
+        assertTrue(s.experimentStatus("missing").isEmpty());
+        assertNull(api.poll(Duration.ofMillis(100)));
+        now.addAndGet(Duration.ofSeconds(2).toNanos());
+        assertTrue(s.experimentStatus("missing").isEmpty());
+        api.take();
+    }
+}

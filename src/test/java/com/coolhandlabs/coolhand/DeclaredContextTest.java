@@ -5,8 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.coolhandlabs.coolhand.internal.DeclaredContexts;
 import com.coolhandlabs.coolhand.internal.Json;
+import com.coolhandlabs.coolhand.support.LogCapture;
 import java.io.IOException;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
@@ -165,5 +168,82 @@ class DeclaredContextTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+    // ------------------------------------------------------------------ experiment tags
+
+    private static DeclaredContext exp(DeclaredExperiment e) {
+        return DeclaredContext.builder().experiment(e).build();
+    }
+
+    private static final DeclaredExperiment CHALLENGER =
+            DeclaredExperiment.of("TicketTriage#call/haiku_is_enough", "challenger").withFingerprint("3f9a1c2b4d5e");
+
+    @Test
+    void declaresAnExperimentArmWithNoWorkloadOrTemplate() {
+        assertEquals("{\"experiment\":{\"key\":\"TicketTriage#call/haiku_is_enough\",\"arm\":\"challenger\","
+                + "\"fingerprint\":\"3f9a1c2b4d5e\"}}", Coolhand.withContext(exp(CHALLENGER), () -> json(Coolhand.currentContext())));
+    }
+
+    @Test
+    void declaresItBesideAWorkloadAndTemplateWithAnOptionalFingerprint() {
+        DeclaredContext c = DeclaredContext.builder().workload(DeclaredWorkload.ofKey("w")).template(DeclaredTemplate.ofKey("t"))
+                .experiment(DeclaredExperiment.of("k", "champion")).build();
+        assertEquals("{\"workload\":{\"key\":\"w\"},\"template\":{\"key\":\"t\"},\"experiment\":{\"key\":\"k\",\"arm\":\"champion\"}}",
+                Coolhand.withContext(c, () -> json(Coolhand.currentContext())));
+    }
+
+    @Test
+    void acceptsThe255And100CharacterLimitsAndTheKeyAlphabet() {
+        DeclaredExperiment longest = DeclaredExperiment.of("k".repeat(255), "a".repeat(100)).withFingerprint("f".repeat(64));
+        assertEquals(longest, Coolhand.withContext(exp(longest), () -> Coolhand.currentContext().orElseThrow().experiment()));
+        DeclaredExperiment symbols = DeclaredExperiment.of("0a_.:#/?!-", "B-1");
+        assertEquals(symbols, Coolhand.withContext(exp(symbols), () -> Coolhand.currentContext().orElseThrow().experiment()));
+    }
+
+    @Test
+    void dropsAnInvalidTagWithOneWarningPerProcessAndStillRunsTheBlock() {
+        DeclaredContexts.resetInvalidExperimentWarning();
+        List<DeclaredExperiment> invalid = List.of(
+                DeclaredExperiment.of("k".repeat(256), "a"),
+                DeclaredExperiment.of("k", "a".repeat(101)),
+                DeclaredExperiment.of("-k", "a"),
+                DeclaredExperiment.of("k é", "a"),
+                DeclaredExperiment.of("k", null),
+                DeclaredExperiment.of(null, "a"),
+                DeclaredExperiment.of("k", "a").withFingerprint("ABC"),
+                DeclaredExperiment.of("k", "a").withFingerprint(""),
+                DeclaredExperiment.of("k", "a").withFingerprint("f".repeat(65)),
+                DeclaredExperiment.of("k\n", "a"));
+        try (LogCapture logs = new LogCapture()) {
+            for (DeclaredExperiment e : invalid) {
+                assertEquals("ran", Coolhand.withContext(exp(e), () -> {
+                    assertTrue(Coolhand.currentContext().isEmpty(), e.toString());
+                    return "ran";
+                }));
+            }
+            assertEquals(1, logs.warningsContaining("withContext: experiment ignored").size());
+        }
+    }
+
+    @Test
+    void innerContextsInheritTheOuterTagEvenWithANewWorkload() {
+        String seen = Coolhand.withContext(exp(CHALLENGER), () -> Coolhand.withContext(
+                DeclaredContext.builder().workload(DeclaredWorkload.ofKey("w2")).build(), () -> json(Coolhand.currentContext())));
+        assertEquals("{\"workload\":{\"key\":\"w2\"},\"experiment\":{\"key\":\"TicketTriage#call/haiku_is_enough\","
+                + "\"arm\":\"challenger\",\"fingerprint\":\"3f9a1c2b4d5e\"}}", seen);
+    }
+
+    @Test
+    void anInnerTagReplacesTheOuterOneAsAWhole() {
+        DeclaredExperiment inner = DeclaredExperiment.of("other", "champion");
+        assertEquals(inner, Coolhand.withContext(exp(CHALLENGER),
+                () -> Coolhand.withContext(exp(inner), () -> Coolhand.currentContext().orElseThrow().experiment())));
+    }
+
+    @Test
+    void anInvalidInnerTagClearsTheOuterOne() {
+        Optional<DeclaredContext> seen = Coolhand.withContext(exp(CHALLENGER),
+                () -> Coolhand.withContext(exp(DeclaredExperiment.of("k", "bad arm")), Coolhand::currentContext));
+        assertTrue(seen.isEmpty());
     }
 }

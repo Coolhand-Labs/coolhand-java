@@ -1,0 +1,253 @@
+package com.coolhandlabs.coolhand.services;
+
+import com.coolhandlabs.coolhand.CoolhandHttpException;
+import com.coolhandlabs.coolhand.model.Experiment;
+import com.coolhandlabs.coolhand.model.ExperimentStatusInfo;
+import com.coolhandlabs.coolhand.model.ListExperimentsParams;
+import com.coolhandlabs.coolhand.model.Page;
+import com.coolhandlabs.coolhand.model.RegisterExperimentArm;
+import com.coolhandlabs.coolhand.model.RegisterExperimentParams;
+import com.coolhandlabs.coolhand.model.UpdateExperimentParams;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
+
+/**
+ * Experiments (A/B tests) at {@code /api/v2/experiments}: list, show (by hashid or by key), register
+ * and update with the <b>private</b> key, throwing like the other read services, plus
+ * {@link #experimentStatus}, which also works with the ingest key and never throws.
+ */
+public final class ExperimentService extends BaseService {
+    // The server answers the status read with `Cache-Control: max-age=60, private`.
+    static final Duration STATUS_CACHE_TTL = Duration.ofSeconds(60);
+    // Short enough that a blip, or an experiment this process has just registered, isn't reported
+    // unknown for a minute.
+    static final Duration FAILED_STATUS_CACHE_TTL = Duration.ofSeconds(5);
+    // Callers wait on the status before an assignment, so a hung API must cost seconds, not 30.
+    static final Duration STATUS_TIMEOUT = Duration.ofSeconds(5);
+
+    private record CachedStatus(CompletableFuture<Optional<ExperimentStatusInfo>> status, AtomicLong expiresAt) {
+        boolean liveAt(long now) {
+            return expiresAt.get() - now > 0;
+        }
+    }
+
+    private final Map<String, CachedStatus> statusCache = new ConcurrentHashMap<>();
+    private final LongSupplier nanoClock;
+
+    public ExperimentService(ServiceConfig config) {
+        this(config, System::nanoTime);
+    }
+
+    ExperimentService(ServiceConfig config, LongSupplier nanoClock) {
+        super(config, "/api/v2/experiments");
+        this.nanoClock = nanoClock;
+    }
+
+    /**
+     * The client's experiments, newest first, detected and registered alike. Pagination is read from
+     * the {@code X-Page}/{@code X-Per-Page}/{@code X-Total-Count}/{@code X-Total-Pages} headers.
+     * List items carry no {@code result} or {@code revisions}; read one with {@link #getExperiment}.
+     */
+    public CompletableFuture<Page<Experiment>> listExperimentsAsync(ListExperimentsParams params) {
+        ListExperimentsParams p = params == null ? ListExperimentsParams.NONE : params;
+        Query q = new Query()
+                .set("status", p.status())
+                .set("origin", p.origin())
+                .set("kind", p.kind())
+                .set("workload_id", p.workloadId())
+                .set("page", p.page())
+                .set("per", p.per());
+        return listPage(q.appendTo(apiEndpoint), "Experiment", p.page(), p.per())
+                .thenApply(page -> new Page<>(page.items().stream().map(Experiment::fromJson).toList(), page.pagination()));
+    }
+
+    public Page<Experiment> listExperiments(ListExperimentsParams params) {
+        return await(listExperimentsAsync(params));
+    }
+
+    /**
+     * One experiment by hashid, with its last evaluation ({@code result}) and {@code revisions}.
+     * Another client's id is a {@code 404}.
+     *
+     * @throws IllegalArgumentException if {@code id} is blank or {@code .}/{@code ..}
+     */
+    public CompletableFuture<Experiment> getExperimentAsync(String id) {
+        String url = buildResourceUrl(id, "getExperiment: id must be a non-empty string");
+        return getJson(url, "Experiment").thenApply(Experiment::fromJson);
+    }
+
+    public Experiment getExperiment(String id) {
+        return await(getExperimentAsync(id));
+    }
+
+    /**
+     * One experiment by the key it was registered with; the same body as {@link #getExperiment}. With
+     * the ingest key the server returns only the status fields: use {@link #experimentStatus}.
+     *
+     * @throws IllegalArgumentException if {@code key} is blank or has an empty, {@code .} or {@code ..}
+     *     segment, which this path can't express (read such an experiment by id)
+     */
+    public CompletableFuture<Experiment> getExperimentByKeyAsync(String key) {
+        return getJson(buildByKeyUrl(key, "getExperimentByKey"), "Experiment").thenApply(Experiment::fromJson);
+    }
+
+    public Experiment getExperimentByKey(String key) {
+        return await(getExperimentByKeyAsync(key));
+    }
+
+    /**
+     * Registers an A/B test for Coolhand to score nightly. A bad body is a {@code 422} whose message
+     * holds {@code {"errors": {field: [messages]}}}.
+     *
+     * @return the registered experiment, or empty on a dry run (nothing is sent)
+     * @throws IllegalArgumentException if {@code params} is null
+     */
+    public CompletableFuture<Optional<Experiment>> registerExperimentAsync(RegisterExperimentParams params) {
+        if (params == null) {
+            throw new IllegalArgumentException("registerExperiment: params must not be null");
+        }
+        Map<String, Object> experiment = new LinkedHashMap<>();
+        putIfGiven(experiment, "key", params.key());
+        putIfGiven(experiment, "name", params.name());
+        putIfGiven(experiment, "hypothesis", params.hypothesis());
+        putIfGiven(experiment, "kind", params.kind());
+        putIfGiven(experiment, "primary_metric", params.primaryMetric());
+        putIfGiven(experiment, "started_at", toTimestampParam(params.startedAt()));
+        putIfGiven(experiment, "evaluate_at", toTimestampParam(params.evaluateAt()));
+        putIfGiven(experiment, "workload_id", params.workloadId());
+        if (params.arms() != null) {
+            List<Map<String, Object>> arms = new ArrayList<>();
+            for (RegisterExperimentArm arm : params.arms()) {
+                Map<String, Object> out = new LinkedHashMap<>();
+                putIfGiven(out, "key", arm.key());
+                putIfGiven(out, "role", arm.role());
+                putIfGiven(out, "name", arm.name());
+                putIfGiven(out, "template_id", arm.templateId());
+                putIfGiven(out, "template_external_key", arm.templateExternalKey());
+                arms.add(out);
+            }
+            experiment.put("arms", arms);
+        }
+        if (dryRun) {
+            log.info("🚫 DRY RUN: Skipping registerExperiment for key \"" + params.key() + "\"");
+            return CompletableFuture.completedFuture(Optional.empty());
+        }
+        return sendJson(apiEndpoint, "POST", Map.of("experiment", experiment), "Experiment")
+                .thenApply(r -> Optional.of(Experiment.fromJson(r.body())));
+    }
+
+    public Optional<Experiment> registerExperiment(RegisterExperimentParams params) {
+        return await(registerExperimentAsync(params));
+    }
+
+    /**
+     * Changes an experiment's name, hypothesis, {@code evaluateAt} or {@code primaryMetric}, or ends it
+     * with {@code status} {@code concluded}/{@code cancelled}. Only the fields given are sent.
+     * Reopening an ended test is a {@code 422}.
+     *
+     * @return the updated experiment, or empty on a dry run (nothing is sent)
+     * @throws IllegalArgumentException if {@code id} is blank or {@code .}/{@code ..}, or {@code params} is null
+     */
+    public CompletableFuture<Optional<Experiment>> updateExperimentAsync(String id, UpdateExperimentParams params) {
+        String url = buildResourceUrl(id, "updateExperiment: id must be a non-empty string");
+        if (params == null) {
+            throw new IllegalArgumentException("updateExperiment: params must not be null");
+        }
+        Map<String, Object> experiment = new LinkedHashMap<>();
+        putIfGiven(experiment, "name", params.name());
+        putIfGiven(experiment, "hypothesis", params.hypothesis());
+        putIfGiven(experiment, "primary_metric", params.primaryMetric());
+        putIfGiven(experiment, "evaluate_at", toTimestampParam(params.evaluateAt()));
+        putIfGiven(experiment, "status", params.status());
+        if (dryRun) {
+            log.info("🚫 DRY RUN: Skipping updateExperiment for experiment " + id);
+            return CompletableFuture.completedFuture(Optional.empty());
+        }
+        return sendJson(url, "PATCH", Map.of("experiment", experiment), "Experiment")
+                .thenApply(r -> Optional.of(Experiment.fromJson(r.body())));
+    }
+
+    public Optional<Experiment> updateExperiment(String id, UpdateExperimentParams params) {
+        return await(updateExperimentAsync(id, params));
+    }
+
+    private static void putIfGiven(Map<String, Object> out, String field, Object value) {
+        if (value != null) {
+            out.put(field, value);
+        }
+    }
+
+    /**
+     * Whether an experiment, and each of its fingerprints, should still run. Works with the ingest key
+     * (which reads only experiments Squishling reported) as well as the private key.
+     *
+     * <p>An answer is cached per key for 60 seconds (an unknown key or a failure for 5), and concurrent
+     * calls for one key share a request, so a caller can ask before every assignment. The request gives
+     * up after 5 seconds, or the configured request timeout if lower.
+     *
+     * @return the status, or empty for an unknown key, an unusable key, any error or a timeout (callers
+     *     fall back to the champion). Never completes exceptionally.
+     */
+    public CompletableFuture<Optional<ExperimentStatusInfo>> experimentStatusAsync(String key) {
+        long now = nanoClock.getAsLong();
+        if (key == null) {
+            return fetchStatus(null, new AtomicLong(now));
+        }
+        statusCache.values().removeIf(entry -> !entry.liveAt(now));
+        return statusCache.compute(key, (k, cached) -> {
+            if (cached != null && cached.liveAt(now)) {
+                return cached;
+            }
+            AtomicLong expiresAt = new AtomicLong(now + STATUS_CACHE_TTL.toNanos());
+            return new CachedStatus(fetchStatus(k, expiresAt), expiresAt);
+        }).status();
+    }
+
+    public Optional<ExperimentStatusInfo> experimentStatus(String key) {
+        return await(experimentStatusAsync(key));
+    }
+
+    private CompletableFuture<Optional<ExperimentStatusInfo>> fetchStatus(String key, AtomicLong expiresAt) {
+        Runnable failed = () -> {
+            long failedUntil = nanoClock.getAsLong() + FAILED_STATUS_CACHE_TTL.toNanos();
+            expiresAt.getAndUpdate(current -> current - failedUntil > 0 ? failedUntil : current);
+        };
+        CompletableFuture<Optional<ExperimentStatusInfo>> request;
+        try {
+            Duration timeout = requestTimeout.compareTo(STATUS_TIMEOUT) < 0 ? requestTimeout : STATUS_TIMEOUT;
+            request = getJsonWithHeaders(buildByKeyUrl(key, "experimentStatus"), "Experiment", timeout)
+                    .thenApply(r -> {
+                        Optional<ExperimentStatusInfo> status = ExperimentStatusInfo.fromJson(r.body());
+                        if (status.isEmpty()) {
+                            warn("experimentStatus(\"" + key + "\"): unexpected response shape");
+                        }
+                        return status;
+                    });
+        } catch (RuntimeException e) {
+            request = CompletableFuture.failedFuture(e);
+        }
+        return request.handle((status, error) -> {
+            if (error != null) {
+                Throwable cause = unwrap(error);
+                // A 404 is the normal answer for an experiment the server doesn't know (yet).
+                if (!(cause instanceof CoolhandHttpException http && http.status() == 404)) {
+                    warn("experimentStatus(\"" + key + "\") failed: " + describeError(cause));
+                }
+                failed.run();
+                return Optional.empty();
+            }
+            if (status.isEmpty()) {
+                failed.run();
+            }
+            return status;
+        });
+    }
+}
