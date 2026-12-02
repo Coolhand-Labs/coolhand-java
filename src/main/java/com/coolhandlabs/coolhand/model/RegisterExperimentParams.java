@@ -1,6 +1,7 @@
 package com.coolhandlabs.coolhand.model;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -11,7 +12,8 @@ import java.util.List;
  *     {@code auto-} (required)
  * @param name display name (required)
  * @param evaluateAt when the test concludes (required)
- * @param arms 2-10 arms, exactly one champion (required)
+ * @param arms 2-10 arms, exactly one champion (required); a null element is an
+ *     {@link IllegalArgumentException}
  * @param hypothesis at most 2000 characters
  * @param kind {@code model}, {@code temperature}, {@code provider}, {@code mixed}, {@code prompt} or
  *     {@code custom} (server default {@code custom})
@@ -26,7 +28,7 @@ public record RegisterExperimentParams(String key, String name, Object evaluateA
     public RegisterExperimentParams {
         MetricsWindow.checkBound(evaluateAt, "evaluateAt");
         MetricsWindow.checkBound(startedAt, "startedAt");
-        arms = arms == null ? null : List.copyOf(arms);
+        arms = arms == null ? null : Lists.copyWithoutNulls(arms, "registerExperiment: arms");
     }
 
     public static Builder builder() {
@@ -52,7 +54,7 @@ public record RegisterExperimentParams(String key, String name, Object evaluateA
         public Builder evaluateAt(Instant v) { this.evaluateAt = v; return this; }
         public Builder evaluateAt(String v) { this.evaluateAt = v; return this; }
         public Builder arms(List<RegisterExperimentArm> v) { this.arms = v; return this; }
-        public Builder arms(RegisterExperimentArm... v) { this.arms = List.of(v); return this; }
+        public Builder arms(RegisterExperimentArm... v) { this.arms = v == null ? null : Arrays.asList(v.clone()); return this; }
         public Builder hypothesis(String v) { this.hypothesis = v; return this; }
         public Builder kind(String v) { this.kind = v; return this; }
         public Builder primaryMetric(String v) { this.primaryMetric = v; return this; }

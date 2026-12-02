@@ -32,24 +32,18 @@ public final class FeedbackService extends BaseService {
             like = null;
         }
         Map<String, Object> out = new LinkedHashMap<>();
-        put(out, "llm_request_log_id", feedback.llmRequestLogId());
-        put(out, "like", like);
-        put(out, "sentiment", sentiment == null ? null : sentiment.wireName());
-        put(out, "creator_type", feedback.creatorType() == null ? null : feedback.creatorType().wireName());
-        put(out, "creator_unique_id", feedback.creatorUniqueId());
-        put(out, "workload_hashid", feedback.workloadHashid());
-        put(out, "explanation", feedback.explanation());
-        put(out, "revised_output", feedback.revisedOutput());
-        put(out, "llm_provider_unique_id", feedback.llmProviderUniqueId());
-        put(out, "original_output", feedback.originalOutput());
-        put(out, "client_unique_id", feedback.clientUniqueId());
+        putIfPresent(out, "llm_request_log_id", feedback.llmRequestLogId());
+        putIfPresent(out, "like", like);
+        putIfPresent(out, "sentiment", sentiment == null ? null : sentiment.wireName());
+        putIfPresent(out, "creator_type", feedback.creatorType() == null ? null : feedback.creatorType().wireName());
+        putIfPresent(out, "creator_unique_id", feedback.creatorUniqueId());
+        putIfPresent(out, "workload_hashid", feedback.workloadHashid());
+        putIfPresent(out, "explanation", feedback.explanation());
+        putIfPresent(out, "revised_output", feedback.revisedOutput());
+        putIfPresent(out, "llm_provider_unique_id", feedback.llmProviderUniqueId());
+        putIfPresent(out, "original_output", feedback.originalOutput());
+        putIfPresent(out, "client_unique_id", feedback.clientUniqueId());
         return withCollector(out, method);
-    }
-
-    private static void put(Map<String, Object> out, String key, Object value) {
-        if (value != null) {
-            out.put(key, value);
-        }
     }
 
     /**

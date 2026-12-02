@@ -31,14 +31,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * The experiments API against a real Coolhand server; nothing is mocked. Skipped unless
- * {@code COOLHAND_LIVE_BASE_URL} is set. The ingest-key tests (experiment service, status read,
+ * The experiments API against a real Coolhand server; nothing is mocked. Tagged {@code live}, which
+ * {@code mvn -B verify} excludes; run it with {@code mvn -B test -Plive}. Even then it skips itself
+ * unless {@code COOLHAND_LIVE_BASE_URL} is set. The ingest-key tests (experiment service, status read,
  * experiment tags on logs) also need {@code COOLHAND_LIVE_INGEST_KEY}, the private-key tests
  * {@code COOLHAND_LIVE_API_KEY}. Keys come from the environment only. Every run uses fresh keys.
  */
+@Tag("live")
 class ExperimentsLiveTest {
     private static final String BASE_URL = System.getenv("COOLHAND_LIVE_BASE_URL");
     private static final String INGEST_KEY = System.getenv("COOLHAND_LIVE_INGEST_KEY");
@@ -71,7 +74,7 @@ class ExperimentsLiveTest {
                 "unit", Map.of("kind", "call"),
                 "traffic_percent", 20,
                 "challenger", Map.of("changed", List.of("model"), "settings", Map.of("model", "claude-haiku-4-5")),
-                "sent_at", Instant.now().toString());
+                "sent_at", Instant.now()); // a java.time value, sent as an ISO 8601 string
     }
 
     private static Map<String, Object> exposure(String key, String fingerprint, String arm, int unitBucket) {

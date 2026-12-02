@@ -3,20 +3,35 @@ package com.coolhandlabs.coolhand.services;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.coolhandlabs.coolhand.internal.Background;
+import com.coolhandlabs.coolhand.internal.Log;
 import com.coolhandlabs.coolhand.support.FakeServer;
 import com.coolhandlabs.coolhand.support.LogCapture;
 import com.coolhandlabs.coolhand.support.TestSupport;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -242,7 +257,25 @@ class ExperimentEventServiceTest {
             s.expose(exposure("good"));
             assertTrue(s.flush(WAIT));
             assertEquals(List.of("good"), callIds(api.take().json()));
-            assertEquals(1, logs.warningsContaining("dropped a experiment.exposure event").size());
+            assertEquals(1, logs.warningsContaining("dropped an experiment.exposure event").size());
+        }
+    }
+
+    @Test
+    void dropsAnEventThatContainsItselfAtOnceWithoutSinkingTheRest() {
+        try (LogCapture logs = new LogCapture()) {
+            ExperimentEventService s = loud();
+            Map<String, Object> bad = exposure("bad");
+            Map<String, Object> facts = new LinkedHashMap<>();
+            facts.put("a", facts);
+            facts.put("b", facts);
+            bad.put("facts", facts);
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> s.expose(bad));
+            s.expose(exposure("good"));
+            assertTrue(s.flush(WAIT));
+            assertEquals(List.of("good"), callIds(api.take().json()));
+            assertEquals(1, logs.warningsContaining("dropped an experiment.exposure event: event contains a cycle").size(),
+                    logs.warnings().toString());
         }
     }
 
@@ -281,6 +314,21 @@ class ExperimentEventServiceTest {
             assertEquals(callIds(api.take().json()), callIds(api.take().json()));
         }
 
+        AtomicInteger dropped = new AtomicInteger();
+        api.on("/api/v2/experiment_events", (req, ex) -> {
+            if (dropped.incrementAndGet() == 1) {
+                ex.close(); // no response: the connection is dropped
+                return;
+            }
+            FakeServer.json(202, "{\"results\":[]}").respond(req, ex);
+        });
+        ExperimentEventService afterDrop = service();
+        afterDrop.expose(exposure("dropped"));
+        assertTrue(afterDrop.flush(WAIT));
+        assertEquals(2, dropped.get(), "network error");
+        assertEquals(List.of("dropped"), callIds(api.take().json()));
+        assertEquals(List.of("dropped"), callIds(api.take().json()));
+
         AtomicInteger calls = new AtomicInteger();
         api.on("/api/v2/experiment_events", (req, ex) -> {
             calls.incrementAndGet();
@@ -292,6 +340,38 @@ class ExperimentEventServiceTest {
             assertTrue(s.flush(WAIT));
             assertEquals(1, calls.get());
             assertEquals(1, logs.errors().stream().filter(e -> e.contains("Dropped 1 experiment event(s)")).count());
+        }
+    }
+
+    @Test
+    void retriesThenDropsABatchWhoseResponseBodyStallsAndKeepsSendingAfterwards() throws InterruptedException {
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch clientGone = new CountDownLatch(2);
+        AtomicInteger calls = new AtomicInteger();
+        api.on("/api/v2/experiment_events", (req, ex) -> {
+            if (calls.incrementAndGet() <= 2) {
+                FakeServer.stalledBody(202, "{\"results\":[]}", release, clientGone).respond(req, ex);
+            } else {
+                FakeServer.json(202, "{\"results\":[]}").respond(req, ex);
+            }
+        });
+        try (LogCapture logs = new LogCapture()) {
+            ExperimentEventService s = new ExperimentEventService(
+                    config().requestTimeout(Duration.ofMillis(200)).build(), Duration.ofMillis(50));
+            s.expose(exposure("stalled"));
+            assertTrue(s.flush(WAIT));
+            assertEquals(2, calls.get());
+            List<String> errors = logs.errors().stream().filter(e -> e.contains("Dropped 1 experiment event(s)")).toList();
+            assertEquals(1, errors.size(), logs.errors().toString());
+            assertTrue(errors.get(0).contains("no complete response within 200 ms"), errors.get(0));
+            assertTrue(clientGone.await(5, TimeUnit.SECONDS), "both stalled requests' connections were closed");
+
+            s.expose(exposure("next"));
+            assertTrue(s.flush(WAIT));
+            assertEquals(List.of(List.of("stalled"), List.of("stalled"), List.of("next")),
+                    bodies().stream().map(ExperimentEventServiceTest::callIds).toList());
+        } finally {
+            release.countDown();
         }
     }
 
@@ -413,5 +493,117 @@ class ExperimentEventServiceTest {
         assertFalse(s.flush(Duration.ofMillis(100)));
         release.countDown();
         assertTrue(s.flush(WAIT));
+    }
+
+    @Test
+    void sendsJavaTimeValuesAsIso8601StringsAnywhereInTheEvent() {
+        ExperimentEventService s = service();
+        Map<String, Object> event = registration("3f9a");
+        event.put("sent_at", Instant.parse("2026-12-02T10:11:12.345678Z"));
+        event.put("window", Map.of("ends_at", OffsetDateTime.parse("2026-12-09T02:00:00+02:00")));
+        event.put("noticed", List.of(ZonedDateTime.parse("2026-12-02T00:00:00Z[UTC]"), LocalDate.parse("2026-12-02")));
+        Calendar calendar = Calendar.getInstance(TimeZone.getTimeZone("GMT+02:00"));
+        calendar.setTimeInMillis(Instant.parse("2026-12-03T00:00:00.250Z").toEpochMilli());
+        event.put("legacy", List.of(Date.from(Instant.parse("2026-12-02T01:02:03.456Z")),
+                new java.sql.Date(Instant.parse("2026-12-02T00:00:00Z").toEpochMilli()), calendar));
+        s.register(event);
+        assertTrue(s.flush(WAIT));
+        JsonNode sent = api.take().json().path("events").get(0);
+        assertEquals("2026-12-02T10:11:12.345Z", sent.path("sent_at").asText());
+        assertEquals("2026-12-09T00:00:00.000Z", sent.path("window").path("ends_at").asText());
+        assertEquals(TestSupport.json("[\"2026-12-02T00:00:00.000Z\",\"2026-12-02\"]"), sent.path("noticed"));
+        assertEquals(TestSupport.json("[\"2026-12-02T01:02:03.456Z\",\"2026-12-02T00:00:00.000Z\",\"2026-12-03T00:00:00.250Z\"]"),
+                sent.path("legacy"));
+        assertEquals("cheaper", sent.path("hypothesis").path("text").asText());
+        assertEquals(20, sent.path("traffic_percent").asInt());
+    }
+
+    @Test
+    void takesTheEventBackOutOfTheQueueWhenTheSenderCannotStart() {
+        try (LogCapture logs = new LogCapture()) {
+            ExperimentEventService s = new ExperimentEventService(config().silent(false).build(), Duration.ofMillis(50),
+                    task -> {
+                        throw new RejectedExecutionException("executor shut down");
+                    });
+            s.expose(exposure("a"));
+            assertTrue(s.isIdle());
+            assertTrue(s.flush(Duration.ZERO));
+            assertEquals(1, logs.warningsContaining("dropped an experiment.exposure event").size(), logs.warnings().toString());
+            assertNull(api.poll(Duration.ofMillis(100)));
+        }
+    }
+
+    @Test
+    void anInterruptMidRetryCutsTheDelayShortWithoutDroppingThatBatchOrTheNext() {
+        AtomicInteger calls = new AtomicInteger();
+        api.on("/api/v2/experiment_events", (req, ex) ->
+                FakeServer.json(calls.incrementAndGet() == 1 ? 503 : 202, "{\"results\":[]}").respond(req, ex));
+        AtomicReference<Thread> sender = new AtomicReference<>();
+        try (LogCapture logs = new LogCapture()) {
+            ExperimentEventService s = new ExperimentEventService(config().build(), Duration.ofMinutes(5), task -> {
+                Thread t = new Thread(task, "experiment-sender-test");
+                t.setDaemon(true);
+                sender.set(t);
+                t.start();
+            });
+            s.expose(exposure("first"));
+            api.take();
+            s.expose(exposure("second"));
+            assertTrue(Background.awaitCondition(() -> sender.get().getState() == Thread.State.TIMED_WAITING, WAIT));
+            sender.get().interrupt();
+            assertTrue(s.flush(WAIT));
+            assertEquals(List.of(List.of("first"), List.of("second")),
+                    bodies().stream().map(ExperimentEventServiceTest::callIds).toList());
+            assertEquals(List.of(), logs.errors());
+        }
+    }
+
+    @Test
+    void startsANewSenderForWhatIsLeftWhenTheSenderDies() {
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger calls = new AtomicInteger();
+        api.on("/api/v2/experiment_events", (req, ex) -> {
+            if (calls.incrementAndGet() == 1) {
+                try {
+                    release.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                FakeServer.json(422, "{}").respond(req, ex);
+            } else {
+                FakeServer.json(202, "{\"results\":[]}").respond(req, ex);
+            }
+        });
+        // An Error out of the logger, while the dropped first batch is reported, kills the sender.
+        Logger logger = Logger.getLogger(Log.LOGGER_NAME);
+        Handler failing = new Handler() {
+            private boolean thrown;
+
+            @Override
+            public synchronized void publish(LogRecord record) {
+                if (!thrown && record.getMessage().contains("Dropped")) {
+                    thrown = true;
+                    throw new Error("simulated sender failure");
+                }
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        logger.addHandler(failing);
+        try {
+            ExperimentEventService s = service();
+            s.expose(exposure("first"));
+            api.take();
+            s.expose(exposure("second"));
+            release.countDown();
+            assertTrue(s.flush(WAIT));
+            assertEquals(List.of("second"), callIds(api.take().json()));
+        } finally {
+            logger.removeHandler(failing);
+        }
     }
 }

@@ -25,11 +25,13 @@ import java.util.List;
  * @param evaluatedAt when it was last scored, or {@code null}
  * @param verdict {@code winner}, {@code equivalent}, {@code inconclusive}, or {@code null}
  * @param recommendedArmKey the arm to keep, or {@code null}
- * @param arms the arms
+ * @param arms the arms ({@code null} is read as empty; a null element is an
+ *     {@link IllegalArgumentException})
  * @param result the last evaluation (free-form: {@code window} and per-metric {@code metrics});
  *     {@code null} in a list result, which leaves it out
  * @param revisions a Squishling experiment's challengers, oldest first; empty for other experiments
- *     and in a list result
+ *     and in a list result ({@code null} is read as empty; a null element is an
+ *     {@link IllegalArgumentException})
  * @param raw the full JSON record
  */
 public record Experiment(
@@ -54,8 +56,8 @@ public record Experiment(
         JsonNode raw) {
 
     public Experiment {
-        arms = List.copyOf(arms);
-        revisions = List.copyOf(revisions);
+        arms = Lists.copyWithoutNulls(arms, "Experiment: arms");
+        revisions = Lists.copyWithoutNulls(revisions, "Experiment: revisions");
     }
 
     /** Reads a list item or a single-experiment body. */

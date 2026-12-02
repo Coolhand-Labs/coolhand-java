@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
@@ -115,23 +116,23 @@ public final class ExperimentService extends BaseService {
             throw new IllegalArgumentException("registerExperiment: params must not be null");
         }
         Map<String, Object> experiment = new LinkedHashMap<>();
-        putIfGiven(experiment, "key", params.key());
-        putIfGiven(experiment, "name", params.name());
-        putIfGiven(experiment, "hypothesis", params.hypothesis());
-        putIfGiven(experiment, "kind", params.kind());
-        putIfGiven(experiment, "primary_metric", params.primaryMetric());
-        putIfGiven(experiment, "started_at", toTimestampParam(params.startedAt()));
-        putIfGiven(experiment, "evaluate_at", toTimestampParam(params.evaluateAt()));
-        putIfGiven(experiment, "workload_id", params.workloadId());
+        putIfPresent(experiment, "key", params.key());
+        putIfPresent(experiment, "name", params.name());
+        putIfPresent(experiment, "hypothesis", params.hypothesis());
+        putIfPresent(experiment, "kind", params.kind());
+        putIfPresent(experiment, "primary_metric", params.primaryMetric());
+        putIfPresent(experiment, "started_at", toTimestampParam(params.startedAt()));
+        putIfPresent(experiment, "evaluate_at", toTimestampParam(params.evaluateAt()));
+        putIfPresent(experiment, "workload_id", params.workloadId());
         if (params.arms() != null) {
             List<Map<String, Object>> arms = new ArrayList<>();
             for (RegisterExperimentArm arm : params.arms()) {
                 Map<String, Object> out = new LinkedHashMap<>();
-                putIfGiven(out, "key", arm.key());
-                putIfGiven(out, "role", arm.role());
-                putIfGiven(out, "name", arm.name());
-                putIfGiven(out, "template_id", arm.templateId());
-                putIfGiven(out, "template_external_key", arm.templateExternalKey());
+                putIfPresent(out, "key", arm.key());
+                putIfPresent(out, "role", arm.role());
+                putIfPresent(out, "name", arm.name());
+                putIfPresent(out, "template_id", arm.templateId());
+                putIfPresent(out, "template_external_key", arm.templateExternalKey());
                 arms.add(out);
             }
             experiment.put("arms", arms);
@@ -162,11 +163,11 @@ public final class ExperimentService extends BaseService {
             throw new IllegalArgumentException("updateExperiment: params must not be null");
         }
         Map<String, Object> experiment = new LinkedHashMap<>();
-        putIfGiven(experiment, "name", params.name());
-        putIfGiven(experiment, "hypothesis", params.hypothesis());
-        putIfGiven(experiment, "primary_metric", params.primaryMetric());
-        putIfGiven(experiment, "evaluate_at", toTimestampParam(params.evaluateAt()));
-        putIfGiven(experiment, "status", params.status());
+        putIfPresent(experiment, "name", params.name());
+        putIfPresent(experiment, "hypothesis", params.hypothesis());
+        putIfPresent(experiment, "primary_metric", params.primaryMetric());
+        putIfPresent(experiment, "evaluate_at", toTimestampParam(params.evaluateAt()));
+        putIfPresent(experiment, "status", params.status());
         if (dryRun) {
             log.info("🚫 DRY RUN: Skipping updateExperiment for experiment " + id);
             return CompletableFuture.completedFuture(Optional.empty());
@@ -179,22 +180,18 @@ public final class ExperimentService extends BaseService {
         return await(updateExperimentAsync(id, params));
     }
 
-    private static void putIfGiven(Map<String, Object> out, String field, Object value) {
-        if (value != null) {
-            out.put(field, value);
-        }
-    }
-
     /**
      * Whether an experiment, and each of its fingerprints, should still run. Works with the ingest key
      * (which reads only experiments Squishling reported) as well as the private key.
      *
      * <p>An answer is cached per key for 60 seconds (an unknown key or a failure for 5), and concurrent
-     * calls for one key share a request, so a caller can ask before every assignment. The request gives
-     * up after 5 seconds, or the configured request timeout if lower.
+     * calls for one key share a request, so a caller can ask before every assignment. The request, body
+     * included, gives up after 5 seconds, or the configured request timeout if lower.
      *
-     * @return the status, or empty for an unknown key, an unusable key, any error or a timeout (callers
-     *     fall back to the champion). Never completes exceptionally.
+     * @return the status, or empty for an unknown key, an unusable key, any error or a timeout, which
+     *     empty does not tell apart: on empty, callers fall back to the champion. Never completes
+     *     exceptionally on its own; each call gets its own future, so cancelling or completing it
+     *     affects no other caller.
      */
     public CompletableFuture<Optional<ExperimentStatusInfo>> experimentStatusAsync(String key) {
         long now = nanoClock.getAsLong();
@@ -208,11 +205,23 @@ public final class ExperimentService extends BaseService {
             }
             AtomicLong expiresAt = new AtomicLong(now + STATUS_CACHE_TTL.toNanos());
             return new CachedStatus(fetchStatus(k, expiresAt), expiresAt);
-        }).status();
+        }).status().copy();
     }
 
+    /**
+     * {@link #experimentStatusAsync}, waited for. Never throws: an interrupt while waiting returns empty
+     * with the thread's interrupt flag set again.
+     */
     public Optional<ExperimentStatusInfo> experimentStatus(String key) {
-        return await(experimentStatusAsync(key));
+        CompletableFuture<Optional<ExperimentStatusInfo>> status = experimentStatusAsync(key);
+        try {
+            return status.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Optional.empty();
+        } catch (ExecutionException e) {
+            return Optional.empty(); // fetchStatus handles every failure, so this is unreachable
+        }
     }
 
     private CompletableFuture<Optional<ExperimentStatusInfo>> fetchStatus(String key, AtomicLong expiresAt) {
@@ -223,7 +232,8 @@ public final class ExperimentService extends BaseService {
         CompletableFuture<Optional<ExperimentStatusInfo>> request;
         try {
             Duration timeout = requestTimeout.compareTo(STATUS_TIMEOUT) < 0 ? requestTimeout : STATUS_TIMEOUT;
-            request = getJsonWithHeaders(buildByKeyUrl(key, "experimentStatus"), "Experiment", timeout)
+            request = withDeadline(getJsonWithHeaders(buildByKeyUrl(key, "experimentStatus"), "Experiment", timeout),
+                    timeout, "Experiment request failed")
                     .thenApply(r -> {
                         Optional<ExperimentStatusInfo> status = ExperimentStatusInfo.fromJson(r.body());
                         if (status.isEmpty()) {
@@ -234,7 +244,10 @@ public final class ExperimentService extends BaseService {
         } catch (RuntimeException e) {
             request = CompletableFuture.failedFuture(e);
         }
-        return request.handle((status, error) -> {
+        // HttpClient's futures, and everything chained on them (copy() included), pass cancel(true) back
+        // to the request, so the future callers share is a plain one that only this chain completes.
+        CompletableFuture<Optional<ExperimentStatusInfo>> shared = new CompletableFuture<>();
+        request.handle((status, error) -> {
             if (error != null) {
                 Throwable cause = unwrap(error);
                 // A 404 is the normal answer for an experiment the server doesn't know (yet).
@@ -242,12 +255,13 @@ public final class ExperimentService extends BaseService {
                     warn("experimentStatus(\"" + key + "\") failed: " + describeError(cause));
                 }
                 failed.run();
-                return Optional.empty();
+                return Optional.<ExperimentStatusInfo>empty();
             }
             if (status.isEmpty()) {
                 failed.run();
             }
             return status;
-        });
+        }).whenComplete((status, error) -> shared.complete(error == null ? status : Optional.empty()));
+        return shared;
     }
 }

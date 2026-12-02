@@ -512,16 +512,21 @@ public final class Coolhand implements AutoCloseable {
      * Whether an experiment, and each of its fingerprints, should still run. Works with the ingest key.
      * Cached per key for 60 seconds.
      *
-     * @return the status, or empty for an unknown key, any error or a timeout. Never throws.
+     * @return the status, or empty for an unknown key, any error or a timeout (not told apart: on
+     *     empty, fall back to the champion). Never throws.
      */
     public Optional<ExperimentStatusInfo> experimentStatus(String key) {
         return experimentService.experimentStatus(key);
     }
 
     /**
-     * The experiment service: {@code register}, {@code expose} and {@code ended} queue Squishling's
-     * experiment events and return at once; they are batched to Coolhand with this client's key and
-     * never throw. {@link #flush(Duration)} waits for them.
+     * Squishling's experiment event queue, not the experiments API: to list, read, register or end
+     * experiments use {@link #listExperiments}, {@link #getExperiment}, {@link #registerExperiment} and
+     * {@link #updateExperiment}, or {@link #experimentService()}.
+     *
+     * <p>{@code register}, {@code expose} and {@code ended} queue Squishling's experiment events and
+     * return at once; they are batched to Coolhand with this client's key and never throw.
+     * {@link #flush(Duration)} waits for them.
      */
     public ExperimentEventService experiments() {
         return experimentEventService;

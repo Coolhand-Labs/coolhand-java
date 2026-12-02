@@ -5,6 +5,7 @@ import com.coolhandlabs.coolhand.CoolhandException;
 import com.coolhandlabs.coolhand.CoolhandHttpException;
 import com.coolhandlabs.coolhand.Pagination;
 import com.coolhandlabs.coolhand.Version;
+import com.coolhandlabs.coolhand.internal.Background;
 import com.coolhandlabs.coolhand.internal.EntityKeys;
 import com.coolhandlabs.coolhand.internal.JsText;
 import com.coolhandlabs.coolhand.internal.Json;
@@ -26,6 +27,9 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
 /**
@@ -220,6 +224,45 @@ public abstract class BaseService {
             builder.header("X-API-Key", apiKey);
         }
         return builder;
+    }
+
+    /** Puts {@code value} under {@code field} unless it is null (a field not given is not sent). */
+    protected static void putIfPresent(Map<String, Object> out, String field, Object value) {
+        if (value != null) {
+            out.put(field, value);
+        }
+    }
+
+    /**
+     * {@code future}, failed with a {@link CoolhandException} if it hasn't completed within
+     * {@code timeout}. {@link HttpRequest.Builder#timeout} bounds only the wait for the response
+     * headers, so a server that sends them and then stalls the body would otherwise hold the future
+     * open indefinitely. The deadline cancels {@code future} itself rather than using
+     * {@code orTimeout}: HttpClient's futures (and stages chained on them) abort the request and close
+     * its connection on {@code cancel(true)}, which a timeout on a dependent stage never reaches.
+     */
+    protected static <T> CompletableFuture<T> withDeadline(CompletableFuture<T> future, Duration timeout,
+            String errorPrefix) {
+        long millis = timeout.toMillis();
+        AtomicBoolean expired = new AtomicBoolean();
+        // Cancelling completes every dependent stage on the cancelling thread, so it runs on the pool
+        // rather than holding up the shared timer thread.
+        ScheduledFuture<?> deadline = Background.timers().schedule(() -> Background.executor().execute(() -> {
+            expired.set(true);
+            future.cancel(true);
+        }), millis, TimeUnit.MILLISECONDS);
+        future.whenComplete((value, error) -> deadline.cancel(false));
+        return future.handle((value, error) -> {
+            if (error == null) {
+                return value;
+            }
+            // Not just CancellationException: HttpClient may first fail the stage with its own
+            // "cancelled" IOException.
+            if (expired.get()) {
+                throw new CoolhandException(errorPrefix + ": no complete response within " + millis + " ms");
+            }
+            throw error instanceof CompletionException completion ? completion : new CompletionException(error);
+        });
     }
 
     /** {@code data} plus the SDK collector string for {@code method}, appended last. */

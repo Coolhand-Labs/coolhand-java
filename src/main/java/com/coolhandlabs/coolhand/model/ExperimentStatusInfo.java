@@ -16,14 +16,15 @@ import java.util.Set;
  * @param startedAt when its traffic starts counting (ISO 8601 UTC)
  * @param evaluateAt when it concludes
  * @param endedAt when it ended, or {@code null}
- * @param revisions one per fingerprint, oldest first, each with its own {@code status}
+ * @param revisions one per fingerprint, oldest first, each with its own {@code status} ({@code null} is
+ *     read as empty; a null element is an {@link IllegalArgumentException})
  */
 public record ExperimentStatusInfo(String key, String status, String startedAt, String evaluateAt, String endedAt,
         List<ExperimentRevision> revisions) {
     private static final Set<String> STATUSES = Set.of("running", "concluded", "cancelled");
 
     public ExperimentStatusInfo {
-        revisions = List.copyOf(revisions);
+        revisions = Lists.copyWithoutNulls(revisions, "ExperimentStatusInfo: revisions");
     }
 
     /** Projects an ingest-key status body or a private-key detail body; empty if it is neither. */

@@ -71,6 +71,11 @@ coolhand.flush(Duration.ofSeconds(10)); // before the JVM exits, or use try-with
   never throws**. The event's `type` must match the method, or the event is dropped with a
   warning. An event that can't be serialized is dropped with a warning; changing the map
   afterwards changes nothing.
+- `java.time`, `java.util.Date` and `Calendar` values anywhere in the event (nested maps and lists
+  included) are sent as ISO 8601 strings: an `Instant`, `OffsetDateTime`, `ZonedDateTime`, `Date`
+  or `Calendar` in UTC with milliseconds (`2026-12-02T00:00:00.000Z`, as coolhand-node sends a
+  `Date`), any other (e.g. `LocalDate`) as its `toString()`. Strings are sent as they are. An event
+  that contains itself (a cycle) is dropped with a warning.
 - A background thread sends the queue one request at a time, so events queued while a request is
   in flight go out together in the next: up to 500 per request, at most 50 of them registrations
   and endings (the rest wait for the next request, in order), and under the 10MB body limit.
@@ -97,15 +102,29 @@ fields are in the API reference (`Report Experiment Events`).
 
 ```java
 Optional<ExperimentStatusInfo> status = coolhand.experimentStatus("TicketTriage#call/haiku_is_enough");
-if (status.map(s -> !s.status().equals("running")).orElse(false)) { /* use the champion */ }
+boolean runChallenger = status
+        .map(s -> s.status().equals("running")
+                && s.revisions().stream()
+                        .filter(r -> r.fingerprint().equals(fp))
+                        .allMatch(r -> r.status().equals("running")))
+        .orElse(false);
+// runChallenger false: use the champion
 ```
+
+Run the challenger only when the status is present and `running`, and so is the revision for your
+challenger's fingerprint (`fp`): each fingerprint has its own status, so one revision can be
+concluded or cancelled while the experiment keeps running. A fingerprint not listed yet (its
+registration not yet processed) counts as running. An empty result means "fall back to the champion"
+whatever the reason: it does not tell an unknown key (`404`) apart from an error or a timeout.
 
 `experimentStatus(key)` reads `GET /api/v2/experiments/by_key/{key}` and returns `key`, `status`,
 `startedAt`, `evaluateAt`, `endedAt` and `revisions`, where each revision (one per fingerprint) has
 its own `status`. It works with either key; with the ingest key the server answers only for
 experiments Squishling reported. It returns `Optional.empty()` for an unknown or unusable key, any
-error or a timeout, and never throws (`experimentStatusAsync` never completes exceptionally). It
-gives up after 5 seconds (or `requestTimeout`, if lower). An answer is cached per key for 60
+error, a timeout or an interrupt while waiting (the interrupt flag is set again), and never throws
+(`experimentStatusAsync` never completes exceptionally, and each call gets its own future, so
+cancelling or timing out yours doesn't affect other callers). It gives up after 5 seconds (or
+`requestTimeout`, if lower) on the whole response, body included. An answer is cached per key for 60
 seconds (the server's `Cache-Control: max-age`); a 404, timeout or other failure for 5 seconds.
 Concurrent calls for one key share a request.
 

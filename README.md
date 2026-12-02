@@ -490,6 +490,8 @@ mvn -B verify
 
 compiles for Java 17, runs the tests (no network: local servers stand in for the providers and
 the Coolhand API) and builds the main, sources and javadoc jars. CI runs it on Java 17, 21 and 25.
+Tests against a real Coolhand server are tagged `live` and excluded; `mvn -B test -Plive` runs only
+those, with the `COOLHAND_LIVE_*` variables their class documents.
 
 ## Publishing to Maven Central
 
