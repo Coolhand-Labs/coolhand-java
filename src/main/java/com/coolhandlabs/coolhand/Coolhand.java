@@ -18,6 +18,7 @@ import com.coolhandlabs.coolhand.model.Page;
 import com.coolhandlabs.coolhand.model.SearchFeedbackParams;
 import com.coolhandlabs.coolhand.model.SearchHelpArticlesParams;
 import com.coolhandlabs.coolhand.model.SearchLogsParams;
+import com.coolhandlabs.coolhand.model.SearchModelsParams;
 import com.coolhandlabs.coolhand.model.SearchReferencedFilesParams;
 import com.coolhandlabs.coolhand.model.SearchTemplatesParams;
 import com.coolhandlabs.coolhand.model.SearchWorkloadsParams;
@@ -30,6 +31,7 @@ import com.coolhandlabs.coolhand.services.FeedbackService;
 import com.coolhandlabs.coolhand.services.HelpCenterDocsService;
 import com.coolhandlabs.coolhand.services.LlmReferenceService;
 import com.coolhandlabs.coolhand.services.LoggingService;
+import com.coolhandlabs.coolhand.services.ModelCatalogService;
 import com.coolhandlabs.coolhand.services.OptimizationFeedbackLinkService;
 import com.coolhandlabs.coolhand.services.PatternMatchingService;
 import com.coolhandlabs.coolhand.services.ServiceConfig;
@@ -82,6 +84,7 @@ public final class Coolhand implements AutoCloseable {
     private final ClientFileService clientFileService;
     private final LlmReferenceService llmReferenceService;
     private final HelpCenterDocsService helpCenterDocsService;
+    private final ModelCatalogService modelCatalogService;
     private final OptimizationFeedbackLinkService optimizationFeedbackLinkService;
     private final RequestMonitor requestMonitor;
     private final Set<CompletableFuture<?>> pending = ConcurrentHashMap.newKeySet();
@@ -110,6 +113,7 @@ public final class Coolhand implements AutoCloseable {
         this.clientFileService = new ClientFileService(config);
         this.llmReferenceService = new LlmReferenceService(config);
         this.helpCenterDocsService = new HelpCenterDocsService(config);
+        this.modelCatalogService = new ModelCatalogService(config);
         this.optimizationFeedbackLinkService = new OptimizationFeedbackLinkService(config);
         UrlFilters.warnOnGlobLikePatterns(options.excludeApiPatterns());
         List<String> exclude = options.excludeApiPatterns() != null ? options.excludeApiPatterns() : DEFAULT_EXCLUDE_API_PATTERNS;
@@ -469,6 +473,16 @@ public final class Coolhand implements AutoCloseable {
         return helpCenterDocsService.listHelpCategories();
     }
 
+    // ------------------------------------------------------------------ model catalog
+
+    public List<JsonNode> searchModels(SearchModelsParams params) {
+        return modelCatalogService.searchModels(params);
+    }
+
+    public JsonNode getModel(String slug) {
+        return modelCatalogService.getModel(slug);
+    }
+
     // ------------------------------------------------------------------ monitoring
 
     /** Headers as they would be logged (credentials redacted). */
@@ -536,5 +550,6 @@ public final class Coolhand implements AutoCloseable {
     public ClientFileService clientFileService() { return clientFileService; }
     public LlmReferenceService llmReferenceService() { return llmReferenceService; }
     public HelpCenterDocsService helpCenterDocsService() { return helpCenterDocsService; }
+    public ModelCatalogService modelCatalogService() { return modelCatalogService; }
     public OptimizationFeedbackLinkService optimizationFeedbackLinkService() { return optimizationFeedbackLinkService; }
 }
