@@ -418,10 +418,10 @@ All three exception types are unchecked. Messages never contain the API key. Eac
 
 ## API Key
 
-Logging, feedback, the experiment service and `experimentStatus` work with the public key. Reads, upserts, links and uploads need the
-**private** key (client-file administration needs a client admin's per-user key). The key is
-validated at construction (blank keys and keys with characters invalid in an HTTP header are
-rejected) and trimmed of surrounding whitespace.
+Logging, feedback, the experiment service and `experimentStatus` work with the public key.
+Reads, upserts, links and uploads need the **private** key (client-file administration needs a
+client admin's per-user key). The key is validated at construction (blank keys and keys with
+characters invalid in an HTTP header are rejected) and trimmed of surrounding whitespace.
 
 ## Differences from coolhand-node
 

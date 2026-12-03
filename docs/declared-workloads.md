@@ -38,8 +38,8 @@ declaration, sent as `llm_request_log.declared`.
 ## Nesting
 
 Per field (`reporter`, `workload`, `template`, `experiment`) the **innermost** value wins.
-`workload`, `template` and `experiment` are replaced as a whole. A block that sets a `workload` without a `template` does
-**not** inherit the outer template.
+`workload`, `template` and `experiment` are replaced as a whole. A block that sets a `workload`
+without a `template` does **not** inherit the outer template.
 
 ```java
 Coolhand.withContext(ctx(workload("Agent"), template("Agent/plan")), () -> {

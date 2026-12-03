@@ -41,11 +41,12 @@ public final class LogCapture implements AutoCloseable {
         return messages(Level.SEVERE);
     }
 
-    /** Messages logged at exactly {@code level}, containing {@code fragment}. */
+    /** Warnings containing {@code fragment}. */
     public List<String> warningsContaining(String fragment) {
         return warnings().stream().filter(m -> m.contains(fragment)).toList();
     }
 
+    /** Messages logged at exactly {@code level}. */
     private List<String> messages(Level level) {
         return records.stream().filter(r -> r.getLevel().equals(level)).map(LogRecord::getMessage).toList();
     }

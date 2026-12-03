@@ -37,13 +37,14 @@ import java.util.concurrent.Executor;
  * string: an {@link Instant}, {@code OffsetDateTime}, {@code ZonedDateTime}, {@code Date} or
  * {@code Calendar} in UTC with milliseconds ({@code 2026-12-02T00:00:00.000Z}, as coolhand-node's
  * {@code Date} is sent), any other (e.g. {@code LocalDate}) as its {@code toString()}. An event that
- * contains itself is dropped with a warning. A background thread sends the queue one request at a time,
- * so events queued while a request is in flight go out together in the next one: at most 500 per
- * request, at most 50 of them registrations and endings (the rest wait, in order), under the 10MB body
- * limit. A network error, {@code 429} or {@code 5xx} is retried once after a second (the server
- * dedupes, so a resent batch is safe). A batch that still fails is logged as an error; a full queue
- * and every rejected event are logged as warnings. The sending thread is a daemon, so call
- * {@code Coolhand#flush(Duration)} (or {@link #flush(Duration)}) before the JVM exits.
+ * contains itself, or is nested more than 64 levels deep, is dropped with a warning. A background
+ * thread sends the queue one request at a time, so events queued while a request is in flight go out
+ * together in the next one: at most 500 per request, at most 50 of them registrations and endings
+ * (the rest wait, in order), under the 10MB body limit. A network error, {@code 429} or {@code 5xx}
+ * is retried once after a second (the server dedupes, so a resent batch is safe). A batch that still
+ * fails is logged as an error; a full queue and every rejected event are logged as warnings. The
+ * sending thread is a daemon, so call {@code Coolhand#flush(Duration)} (or {@link #flush(Duration)})
+ * before the JVM exits.
  */
 public final class ExperimentEventService extends BaseService {
     /** The endpoint's per-request limit. */
@@ -58,13 +59,16 @@ public final class ExperimentEventService extends BaseService {
     private static final String ENVELOPE_END = "]}";
     private static final int ENVELOPE_BYTES = ENVELOPE_START.length() + ENVELOPE_END.length();
     private static final Duration DEFAULT_RETRY_DELAY = Duration.ofSeconds(1);
-    private static final int MAX_EVENT_DEPTH = 1_000;
+    private static final int MAX_EVENT_DEPTH = 64;
     private static final String REGISTERED = "experiment.registered";
     private static final String EXPOSURE = "experiment.exposure";
     private static final String ENDED = "experiment.ended";
 
-    /** One serialized event; {@code label} names it in a warning, since the server reports only its index. */
-    private record Queued(String json, int bytes, boolean capped, String label) {}
+    /**
+     * One serialized event; {@code label} names it in a warning, since the server reports only its index.
+     * {@code registrationOrEnding} events count toward {@link #MAX_REGISTRATIONS_AND_ENDINGS_PER_BATCH}.
+     */
+    private record Queued(String json, int bytes, boolean registrationOrEnding, String label) {}
 
     private final Object lock = new Object();
     private final ArrayDeque<Queued> queue = new ArrayDeque<>();
@@ -136,6 +140,11 @@ public final class ExperimentEventService extends BaseService {
                         + (actual == null ? "none" : Json.stringify(actual)));
                 return;
             }
+            synchronized (lock) {
+                if (refuseWhenFull()) {
+                    return;
+                }
+            }
             // Serialized now, so a later change by the caller isn't sent and an unserializable event
             // can't sink the batch it would have joined.
             String json = Json.stringify(isoTimestamps(event, Collections.newSetFromMap(new IdentityHashMap<>()), 0));
@@ -149,11 +158,7 @@ public final class ExperimentEventService extends BaseService {
                     type + " for \"" + event.get("experiment_key") + "\" (" + id + ")");
             boolean start;
             synchronized (lock) {
-                if (queue.size() >= MAX_QUEUED_EVENTS) {
-                    if (!warnedFull) {
-                        warnedFull = true;
-                        warn("experiment event queue is full (" + MAX_QUEUED_EVENTS + "); dropping new events until it drains");
-                    }
+                if (refuseWhenFull()) {
                     return;
                 }
                 queue.addLast(queued);
@@ -175,6 +180,18 @@ public final class ExperimentEventService extends BaseService {
         }
     }
 
+    // Called holding `lock`. Checked before serializing too, so a full queue costs a caller nothing.
+    private boolean refuseWhenFull() {
+        if (queue.size() < MAX_QUEUED_EVENTS) {
+            return false;
+        }
+        if (!warnedFull) {
+            warnedFull = true;
+            warn("experiment event queue is full (" + MAX_QUEUED_EVENTS + "); dropping new events until it drains");
+        }
+        return true;
+    }
+
     // Jackson has no java.time support without a module this library doesn't depend on, and writes a
     // Date or Calendar as epoch millis, so these values are written as the strings the server expects
     // before serializing. `walking` holds the containers on the current path: one reached again is a
@@ -194,7 +211,7 @@ public final class ExperimentEventService extends BaseService {
         if (!(value instanceof Map<?, ?> || value instanceof Collection<?> || value instanceof Object[])) {
             return value;
         }
-        if (depth > MAX_EVENT_DEPTH) {
+        if (depth >= MAX_EVENT_DEPTH) {
             throw new IllegalArgumentException("event is nested more than " + MAX_EVENT_DEPTH + " levels deep");
         }
         if (!walking.add(value)) {
@@ -269,10 +286,10 @@ public final class ExperimentEventService extends BaseService {
             List<Queued> batch = new ArrayList<>();
             List<Queued> held = new ArrayList<>();
             long bytes = ENVELOPE_BYTES;
-            int capped = 0;
+            int registrationsAndEndings = 0;
             while (!queue.isEmpty() && batch.size() < MAX_EVENTS_PER_BATCH) {
                 Queued event = queue.peekFirst();
-                if (event.capped() && capped >= MAX_REGISTRATIONS_AND_ENDINGS_PER_BATCH) {
+                if (event.registrationOrEnding() && registrationsAndEndings >= MAX_REGISTRATIONS_AND_ENDINGS_PER_BATCH) {
                     held.add(queue.pollFirst());
                     continue;
                 }
@@ -281,8 +298,8 @@ public final class ExperimentEventService extends BaseService {
                     break;
                 }
                 bytes += next;
-                if (event.capped()) {
-                    capped++;
+                if (event.registrationOrEnding()) {
+                    registrationsAndEndings++;
                 }
                 batch.add(queue.pollFirst());
             }

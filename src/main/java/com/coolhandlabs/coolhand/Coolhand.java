@@ -163,7 +163,8 @@ public final class Coolhand implements AutoCloseable {
      *
      * @throws IllegalArgumentException before {@code body} runs, for a malformed declaration (blank or
      *     invalid key, over-long description, a template key with no workload in scope). An invalid
-     *     experiment arm is never thrown: it is dropped with a warning.
+     *     experiment tag never throws: it is dropped with a warning (once per process) and clears any
+     *     outer tag.
      */
     public static <T, E extends Exception> T withContext(DeclaredContext ctx, ContextCall<T, E> body) throws E {
         if (body == null) {

@@ -60,7 +60,9 @@ to `POST /api/v2/experiment_events` with the key the client is configured with. 
 enough.
 
 ```java
-coolhand.experiments().register(Map.of("type", "experiment.registered", "experiment_key", key, "fingerprint", fp, ...));
+// A registration has more fields than Map.of's 10 pairs, so build it with Map.ofEntries (or a LinkedHashMap).
+coolhand.experiments().register(Map.ofEntries(Map.entry("type", "experiment.registered"),
+        Map.entry("experiment_key", key), Map.entry("fingerprint", fp), ...));
 coolhand.experiments().expose(Map.of("type", "experiment.exposure", "experiment_key", key, "arm", "challenger", ...));
 coolhand.experiments().ended(Map.of("type", "experiment.ended", "experiment_key", key, "fingerprint", fp, "ended_at", ...));
 
@@ -75,7 +77,7 @@ coolhand.flush(Duration.ofSeconds(10)); // before the JVM exits, or use try-with
   included) are sent as ISO 8601 strings: an `Instant`, `OffsetDateTime`, `ZonedDateTime`, `Date`
   or `Calendar` in UTC with milliseconds (`2026-12-02T00:00:00.000Z`, as coolhand-node sends a
   `Date`), any other (e.g. `LocalDate`) as its `toString()`. Strings are sent as they are. An event
-  that contains itself (a cycle) is dropped with a warning.
+  that contains itself (a cycle) or is nested more than 64 levels deep is dropped with a warning.
 - A background thread sends the queue one request at a time, so events queued while a request is
   in flight go out together in the next: up to 500 per request, at most 50 of them registrations
   and endings (the rest wait for the next request, in order), and under the 10MB body limit.

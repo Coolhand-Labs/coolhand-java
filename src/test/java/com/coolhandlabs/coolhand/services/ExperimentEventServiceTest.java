@@ -279,6 +279,32 @@ class ExperimentEventServiceTest {
         }
     }
 
+    // An exposure whose maps nest `levels` deep, the event itself included.
+    private static Map<String, Object> nestedExposure(String callId, int levels) {
+        Map<String, Object> event = exposure(callId);
+        Map<String, Object> level = new LinkedHashMap<>();
+        event.put("facts", level);
+        for (int i = 2; i < levels; i++) {
+            Map<String, Object> next = new LinkedHashMap<>();
+            level.put("next", next);
+            level = next;
+        }
+        return event;
+    }
+
+    @Test
+    void sendsAnEventNestedUpToTheDepthCapAndDropsOneNestedDeeperWithoutSinkingTheRest() {
+        try (LogCapture logs = new LogCapture()) {
+            ExperimentEventService s = loud();
+            s.expose(nestedExposure("too-deep", 65));
+            s.expose(nestedExposure("at-cap", 64));
+            assertTrue(s.flush(WAIT));
+            assertEquals(List.of("at-cap"), callIds(api.take().json()));
+            assertEquals(1, logs.warningsContaining("dropped an experiment.exposure event: event is nested more than 64 levels deep")
+                    .size(), logs.warnings().toString());
+        }
+    }
+
     @Test
     void dropsNewEventsOnceTheQueueIsFullWarningOnceUntilItDrains() {
         CountDownLatch release = blockRequests();
@@ -290,6 +316,11 @@ class ExperimentEventServiceTest {
                 s.expose(exposure("c" + i));
             }
             assertEquals(1, logs.warningsContaining("queue is full").size());
+            // A full queue refuses an event before serializing it, so this one's getter never runs.
+            Map<String, Object> unserializable = exposure("unserializable");
+            unserializable.put("facts", Map.of("x", new Unserializable()));
+            s.expose(unserializable);
+            assertEquals(List.of(), logs.warningsContaining("dropped an experiment.exposure event"));
             release.countDown();
             assertTrue(s.flush(WAIT));
             int sent = bodies().stream().mapToInt(b -> b.path("events").size()).sum();

@@ -196,7 +196,12 @@ public final class ExperimentService extends BaseService {
     public CompletableFuture<Optional<ExperimentStatusInfo>> experimentStatusAsync(String key) {
         long now = nanoClock.getAsLong();
         if (key == null) {
-            return fetchStatus(null, new AtomicLong(now));
+            warn("experimentStatus: key must be a non-empty string");
+            return CompletableFuture.completedFuture(Optional.empty());
+        }
+        CachedStatus live = statusCache.get(key);
+        if (live != null && live.liveAt(now)) {
+            return live.status().copy();
         }
         statusCache.values().removeIf(entry -> !entry.liveAt(now));
         return statusCache.compute(key, (k, cached) -> {
@@ -206,6 +211,11 @@ public final class ExperimentService extends BaseService {
             AtomicLong expiresAt = new AtomicLong(now + STATUS_CACHE_TTL.toNanos());
             return new CachedStatus(fetchStatus(k, expiresAt), expiresAt);
         }).status().copy();
+    }
+
+    /** Cached status entries, expired ones included until the next miss prunes them; for tests. */
+    int cachedStatusCount() {
+        return statusCache.size();
     }
 
     /**

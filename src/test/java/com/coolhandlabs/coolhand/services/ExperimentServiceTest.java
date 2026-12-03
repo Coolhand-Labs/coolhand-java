@@ -362,9 +362,15 @@ class ExperimentServiceTest {
 
     @Test
     void statusIsEmptyForAnUnusableKeyWithoutSending() {
-        assertTrue(service().experimentStatus("a//b").isEmpty());
-        assertTrue(service().experimentStatus(null).isEmpty());
-        assertNull(api.poll(Duration.ofMillis(100)));
+        try (LogCapture logs = new LogCapture()) {
+            ExperimentService s = new ExperimentService(config().silent(false).build());
+            assertTrue(s.experimentStatus("a//b").isEmpty());
+            assertTrue(s.experimentStatus(null).isEmpty());
+            assertNull(api.poll(Duration.ofMillis(100)));
+            assertTrue(logs.warnings().contains("[coolhand-java] ⚠️ experimentStatus: key must be a non-empty string"),
+                    logs.warnings().toString());
+            assertEquals(List.of(), logs.warningsContaining("experimentStatus(\"null\")"));
+        }
     }
 
     @Test
@@ -395,6 +401,37 @@ class ExperimentServiceTest {
         now.addAndGet(Duration.ofSeconds(2).toNanos());
         assertTrue(s.experimentStatus("missing").isEmpty());
         api.take();
+    }
+
+    @Test
+    void aStatusCacheMissPrunesExpiredEntriesAndAHitLeavesTheCacheAlone() {
+        AtomicLong now = new AtomicLong();
+        ExperimentService s = new ExperimentService(config().build(), now::get);
+        api.on("/api/v2/experiments/by_key/", FakeServer.json(200, STATUS));
+
+        assertTrue(s.experimentStatus("a").isPresent());
+        assertTrue(s.experimentStatus("b").isPresent());
+        assertEquals(2, s.cachedStatusCount());
+
+        now.addAndGet(Duration.ofSeconds(61).toNanos());
+        assertTrue(s.experimentStatus("a").isPresent());
+        assertEquals(1, s.cachedStatusCount(), "the miss on a pruned the expired b");
+
+        now.addAndGet(Duration.ofSeconds(39).toNanos()); // a has 21s left
+        assertTrue(s.experimentStatus("c").isPresent());
+        assertEquals(2, s.cachedStatusCount());
+        now.addAndGet(Duration.ofSeconds(30).toNanos()); // a expired, c still live
+        assertTrue(s.experimentStatus("c").isPresent());
+        assertEquals(2, s.cachedStatusCount(), "a hit on c does not prune the expired a");
+        assertEquals(4, drainRequests());
+    }
+
+    private int drainRequests() {
+        int count = 0;
+        while (api.poll(Duration.ofMillis(100)) != null) {
+            count++;
+        }
+        return count;
     }
 
     /** Holds every status request until released. */
