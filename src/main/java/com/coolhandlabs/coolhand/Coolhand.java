@@ -484,7 +484,11 @@ public final class Coolhand implements AutoCloseable {
         return listExperiments(ListExperimentsParams.NONE);
     }
 
-    /** One experiment by hashid, with its last evaluation (private API key). */
+    /**
+     * One experiment by hashid, with its last evaluation (private API key).
+     *
+     * @throws IllegalArgumentException if {@code id} is blank or {@code .}/{@code ..}
+     */
     public Experiment getExperiment(String id) {
         return experimentService.getExperiment(id);
     }
@@ -499,12 +503,21 @@ public final class Coolhand implements AutoCloseable {
         return experimentService.getExperimentByKey(key);
     }
 
-    /** Registers an A/B test: 2-10 arms, exactly one champion (private API key); empty on a dry run. */
+    /**
+     * Registers an A/B test: 2-10 arms, exactly one champion (private API key); empty on a dry run.
+     *
+     * @throws IllegalArgumentException if {@code params} is null (checked before any request, dry run included)
+     */
     public Optional<Experiment> registerExperiment(RegisterExperimentParams params) {
         return experimentService.registerExperiment(params);
     }
 
-    /** Changes an experiment, or ends it with status {@code concluded}/{@code cancelled} (private API key); empty on a dry run. */
+    /**
+     * Changes an experiment, or ends it with status {@code concluded}/{@code cancelled} (private API key); empty on a dry run.
+     *
+     * @throws IllegalArgumentException if {@code id} is blank or {@code .}/{@code ..}, or {@code params} is null or sets
+     *     no field (checked before any request, dry run included)
+     */
     public Optional<Experiment> updateExperiment(String id, UpdateExperimentParams params) {
         return experimentService.updateExperiment(id, params);
     }

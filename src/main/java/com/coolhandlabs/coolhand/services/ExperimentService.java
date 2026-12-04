@@ -142,7 +142,7 @@ public final class ExperimentService extends BaseService {
             return CompletableFuture.completedFuture(Optional.empty());
         }
         return sendJson(apiEndpoint, "POST", Map.of("experiment", experiment), "Experiment")
-                .thenApply(r -> Optional.of(Experiment.fromJson(r.body())));
+                .thenApply(r -> Optional.of(forgetStatus(Experiment.fromJson(r.body()))));
     }
 
     public Optional<Experiment> registerExperiment(RegisterExperimentParams params) {
@@ -156,6 +156,7 @@ public final class ExperimentService extends BaseService {
      *
      * @return the updated experiment, or empty on a dry run (nothing is sent)
      * @throws IllegalArgumentException if {@code id} is blank or {@code .}/{@code ..}, or {@code params} is null
+     *     or sets no field
      */
     public CompletableFuture<Optional<Experiment>> updateExperimentAsync(String id, UpdateExperimentParams params) {
         String url = buildResourceUrl(id, "updateExperiment: id must be a non-empty string");
@@ -168,12 +169,24 @@ public final class ExperimentService extends BaseService {
         putIfPresent(experiment, "primary_metric", params.primaryMetric());
         putIfPresent(experiment, "evaluate_at", toTimestampParam(params.evaluateAt()));
         putIfPresent(experiment, "status", params.status());
+        // The server answers an empty `experiment` object with a 400, not a 422 naming a field.
+        if (experiment.isEmpty()) {
+            throw new IllegalArgumentException("updateExperiment: params must set at least one field");
+        }
         if (dryRun) {
             log.info("🚫 DRY RUN: Skipping updateExperiment for experiment " + id);
             return CompletableFuture.completedFuture(Optional.empty());
         }
         return sendJson(url, "PATCH", Map.of("experiment", experiment), "Experiment")
-                .thenApply(r -> Optional.of(Experiment.fromJson(r.body())));
+                .thenApply(r -> Optional.of(forgetStatus(Experiment.fromJson(r.body()))));
+    }
+
+    // A write from this process must not be answered from a status read cached before it.
+    private Experiment forgetStatus(Experiment experiment) {
+        if (experiment.key() != null) {
+            statusCache.remove(experiment.key());
+        }
+        return experiment;
     }
 
     public Optional<Experiment> updateExperiment(String id, UpdateExperimentParams params) {

@@ -7,11 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.coolhandlabs.coolhand.internal.Background;
+import com.coolhandlabs.coolhand.internal.Json;
 import com.coolhandlabs.coolhand.internal.Log;
 import com.coolhandlabs.coolhand.support.FakeServer;
 import com.coolhandlabs.coolhand.support.LogCapture;
 import com.coolhandlabs.coolhand.support.TestSupport;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -190,27 +192,46 @@ class ExperimentEventServiceTest {
     }
 
     @Test
-    void keepsEachRequestUnderTheBodyLimitAndDropsAnEventThatAloneIsOverIt() {
+    void keepsEachRequestUnderTheBodyLimit() {
         CountDownLatch release = blockRequests();
+        ExperimentEventService s = service();
+        s.expose(exposure("first"));
+        api.take();
+        List<String> sent = new ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            Map<String, Object> big = exposure("big" + i);
+            big.put("facts", Map.of("error_message", "x".repeat(120 * 1024)));
+            s.expose(big);
+            sent.add("big" + i);
+        }
+        release.countDown();
+        assertTrue(s.flush(WAIT));
+        List<FakeServer.Received> requests = api.drain();
+        assertEquals(2, requests.size());
+        for (FakeServer.Received r : requests) {
+            assertTrue(r.body().length <= ExperimentEventService.MAX_BATCH_BYTES, String.valueOf(r.body().length));
+        }
+        assertEquals(sent, requests.stream().flatMap(r -> callIds(r.json()).stream()).toList());
+    }
+
+    @Test
+    void sendsAnEventOfExactlyThePerEventLimitAndDropsOneByteMoreWithAWarning() {
         try (LogCapture logs = new LogCapture()) {
             ExperimentEventService s = loud();
-            s.expose(exposure("first"));
-            api.take();
-            for (int i = 0; i < 3; i++) {
-                Map<String, Object> big = exposure("big" + i);
-                big.put("facts", Map.of("error_message", "x".repeat(4 * 1024 * 1024)));
-                s.expose(big);
-            }
-            Map<String, Object> huge = exposure("huge");
-            huge.put("facts", Map.of("error_message", "x".repeat(ExperimentEventService.MAX_BATCH_BYTES)));
-            s.expose(huge);
-            release.countDown();
+            s.expose(exposureOfSize("at-limit", ExperimentEventService.MAX_EVENT_BYTES));
+            s.expose(exposureOfSize("over-limit", ExperimentEventService.MAX_EVENT_BYTES + 1));
             assertTrue(s.flush(WAIT));
-            List<JsonNode> bodies = bodies();
-            assertEquals(List.of(List.of("big0", "big1"), List.of("big2")),
-                    bodies.stream().map(ExperimentEventServiceTest::callIds).toList());
-            assertEquals(1, logs.warningsContaining("larger than the 10MB request limit").size());
+            assertEquals(List.of("at-limit"), bodies().stream().flatMap(b -> callIds(b).stream()).toList());
+            assertEquals(1, logs.warningsContaining("larger than the 128KB per-event limit").size());
         }
+    }
+
+    private static Map<String, Object> exposureOfSize(String callId, int bytes) {
+        Map<String, Object> event = exposure(callId);
+        event.put("facts", Map.of("blob", ""));
+        int padding = bytes - Json.stringify(event).getBytes(StandardCharsets.UTF_8).length;
+        event.put("facts", Map.of("blob", "x".repeat(padding)));
+        return event;
     }
 
     @Test

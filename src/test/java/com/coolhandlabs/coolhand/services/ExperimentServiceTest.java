@@ -211,7 +211,17 @@ class ExperimentServiceTest {
         assertTrue(dry.registerExperiment(RegisterExperimentParams.builder().key("k").build()).isEmpty());
         assertTrue(dry.updateExperiment("exp_1", UpdateExperimentParams.builder().status("cancelled").build()).isEmpty());
         assertThrows(IllegalArgumentException.class,
-                () -> dry.updateExperiment(" ", UpdateExperimentParams.builder().build()));
+                () -> dry.updateExperiment(" ", UpdateExperimentParams.builder().status("cancelled").build()));
+        assertNull(api.poll(Duration.ofMillis(100)));
+    }
+
+    @Test
+    void updateRejectsParamsThatSetNoFieldBeforeSendingEvenOnADryRun() {
+        ExperimentService dry = new ExperimentService(config().dryRun(true).build());
+        for (ExperimentService s : List.of(dry, service())) {
+            assertEquals("updateExperiment: params must set at least one field", assertThrows(IllegalArgumentException.class,
+                    () -> s.updateExperiment("exp_1", UpdateExperimentParams.builder().build())).getMessage());
+        }
         assertNull(api.poll(Duration.ofMillis(100)));
     }
 
@@ -466,6 +476,34 @@ class ExperimentServiceTest {
         assertEquals("running", s.experimentStatus("k").orElseThrow().status());
         api.take();
         assertNull(api.poll(Duration.ofMillis(100)));
+    }
+
+    @Test
+    void registerAndUpdateDropTheCachedStatusForTheirKeyOnly() {
+        String concluded = DETAIL.replace("\"status\":\"running\"", "\"status\":\"concluded\"");
+        api.on("/api/v2/experiments/by_key/", FakeServer.json(200, DETAIL));
+        ExperimentService s = service();
+        assertEquals("running", s.experimentStatus("checkout-copy").orElseThrow().status());
+        assertTrue(s.experimentStatus("another-test").isPresent());
+
+        api.on("/api/v2/experiments/", FakeServer.json(200, concluded));
+        api.on("/api/v2/experiments/by_key/", FakeServer.json(200, concluded));
+        s.updateExperiment("exp_1", UpdateExperimentParams.builder().status("concluded").build());
+        assertEquals("concluded", s.experimentStatus("checkout-copy").orElseThrow().status());
+
+        api.on("/api/v2/experiments", FakeServer.json(201, DETAIL));
+        api.on("/api/v2/experiments/by_key/", FakeServer.json(200, DETAIL));
+        s.registerExperiment(RegisterExperimentParams.builder().key("checkout-copy").name("n")
+                .evaluateAt("2026-12-21T00:00:00Z").build());
+        assertEquals("running", s.experimentStatus("checkout-copy").orElseThrow().status());
+
+        api.on("/api/v2/experiments/", FakeServer.json(200, "{\"id\":\"exp_1\",\"status\":\"concluded\"}"));
+        s.updateExperiment("exp_1", UpdateExperimentParams.builder().status("concluded").build());
+        assertEquals("running", s.experimentStatus("checkout-copy").orElseThrow().status());
+        assertTrue(s.experimentStatus("another-test").isPresent());
+
+        assertEquals(List.of("GET", "GET", "PATCH", "GET", "POST", "GET", "PATCH"),
+                api.drain().stream().map(FakeServer.Received::method).toList());
     }
 
     @Test

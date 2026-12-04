@@ -37,14 +37,14 @@ import java.util.concurrent.Executor;
  * string: an {@link Instant}, {@code OffsetDateTime}, {@code ZonedDateTime}, {@code Date} or
  * {@code Calendar} in UTC with milliseconds ({@code 2026-12-02T00:00:00.000Z}, as coolhand-node's
  * {@code Date} is sent), any other (e.g. {@code LocalDate}) as its {@code toString()}. An event that
- * contains itself, or is nested more than 64 levels deep, is dropped with a warning. A background
- * thread sends the queue one request at a time, so events queued while a request is in flight go out
- * together in the next one: at most 500 per request, at most 50 of them registrations and endings
- * (the rest wait, in order), under the 10MB body limit. A network error, {@code 429} or {@code 5xx}
- * is retried once after a second (the server dedupes, so a resent batch is safe). A batch that still
- * fails is logged as an error; a full queue and every rejected event are logged as warnings. The
- * sending thread is a daemon, so call {@code Coolhand#flush(Duration)} (or {@link #flush(Duration)})
- * before the JVM exits.
+ * contains itself, is nested more than 64 levels deep or is over the server's 128KB per-event limit
+ * once serialized is dropped with a warning. A background thread sends the queue one request at a
+ * time, so events queued while a request is in flight go out together in the next one: at most 500
+ * per request, at most 50 of them registrations and endings (the rest wait, in order), under the
+ * 10MB body limit. A network error, {@code 429} or {@code 5xx} is retried once after a second (the
+ * server dedupes, so a resent batch is safe). A batch that still fails is logged as an error; a full
+ * queue and every rejected event are logged as warnings. The sending thread is a daemon, so call
+ * {@code Coolhand#flush(Duration)} (or {@link #flush(Duration)}) before the JVM exits.
  */
 public final class ExperimentEventService extends BaseService {
     /** The endpoint's per-request limit. */
@@ -55,6 +55,9 @@ public final class ExperimentEventService extends BaseService {
     public static final int MAX_QUEUED_EVENTS = 10_000;
     // The server refuses an ingest-key body over 10MB with a 413; stay a little under it.
     static final int MAX_BATCH_BYTES = 10 * 1024 * 1024 - 1024;
+    // The server rejects an event over 128KB as JSON. It measures its own re-encoding, which escapes
+    // `<`, `>` and `&`, so an event just under this can still come back rejected.
+    static final int MAX_EVENT_BYTES = 128 * 1024;
     private static final String ENVELOPE_START = "{\"events\":[";
     private static final String ENVELOPE_END = "]}";
     private static final int ENVELOPE_BYTES = ENVELOPE_START.length() + ENVELOPE_END.length();
@@ -149,8 +152,8 @@ public final class ExperimentEventService extends BaseService {
             // can't sink the batch it would have joined.
             String json = Json.stringify(isoTimestamps(event, Collections.newSetFromMap(new IdentityHashMap<>()), 0));
             int bytes = json.getBytes(StandardCharsets.UTF_8).length;
-            if (bytes + ENVELOPE_BYTES > MAX_BATCH_BYTES) {
-                warn("dropped an " + type + " event: it is larger than the 10MB request limit");
+            if (bytes > MAX_EVENT_BYTES) {
+                warn("dropped an " + type + " event: it is larger than the 128KB per-event limit");
                 return;
             }
             Object id = EXPOSURE.equals(type) ? "call_id " + event.get("call_id") : "fingerprint " + event.get("fingerprint");

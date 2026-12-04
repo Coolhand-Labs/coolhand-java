@@ -37,7 +37,7 @@ coolhand.updateExperiment(experiment.id(), UpdateExperimentParams.builder().stat
 | `getExperiment(id)` | `GET /api/v2/experiments/{id}` | Adds `result` (the last evaluation) and `revisions`. |
 | `getExperimentByKey(key)` | `GET /api/v2/experiments/by_key/{key}` | Each `/`-separated part of the key is URL-encoded on its own (`a#b/c` → `a%23b/c`). A key with an empty, `.` or `..` part (`a/`, `a//b`, `a/../b`) can't be put in that path, so it throws `IllegalArgumentException` before sending; read it by id. |
 | `registerExperiment(params)` | `POST /api/v2/experiments` | 2-10 arms, exactly one champion. Only the fields you set are sent. |
-| `updateExperiment(id, params)` | `PATCH /api/v2/experiments/{id}` | `name`, `hypothesis`, `primaryMetric`, `evaluateAt`, or `status` `concluded`/`cancelled`. An ended test can't be reopened. |
+| `updateExperiment(id, params)` | `PATCH /api/v2/experiments/{id}` | `name`, `hypothesis`, `primaryMetric`, `evaluateAt`, or `status` `concluded`/`cancelled`. An ended test can't be reopened. Params that set no field throw `IllegalArgumentException` before sending, dry run included. |
 
 Timestamps you pass (`evaluateAt`, `startedAt`) are an `Instant`, sent as ISO 8601 UTC, or an ISO
 8601 string sent as is. Every read field of `Experiment` is a string as the server sent it
@@ -77,7 +77,10 @@ coolhand.flush(Duration.ofSeconds(10)); // before the JVM exits, or use try-with
   included) are sent as ISO 8601 strings: an `Instant`, `OffsetDateTime`, `ZonedDateTime`, `Date`
   or `Calendar` in UTC with milliseconds (`2026-12-02T00:00:00.000Z`, as coolhand-node sends a
   `Date`), any other (e.g. `LocalDate`) as its `toString()`. Strings are sent as they are. An event
-  that contains itself (a cycle) or is nested more than 64 levels deep is dropped with a warning.
+  that contains itself (a cycle) or is nested more than 64 levels deep is dropped with a warning,
+  as is one larger than the server's 128KB per-event limit once serialized. The server measures
+  its own encoding, which escapes `<`, `>` and `&`, so an event just under the limit can still
+  come back rejected (and is logged like any rejected event).
 - A background thread sends the queue one request at a time, so events queued while a request is
   in flight go out together in the next: up to 500 per request, at most 50 of them registrations
   and endings (the rest wait for the next request, in order), and under the 10MB body limit.
@@ -128,7 +131,9 @@ error, a timeout or an interrupt while waiting (the interrupt flag is set again)
 cancelling or timing out yours doesn't affect other callers). It gives up after 5 seconds (or
 `requestTimeout`, if lower) on the whole response, body included. An answer is cached per key for 60
 seconds (the server's `Cache-Control: max-age`); a 404, timeout or other failure for 5 seconds.
-Concurrent calls for one key share a request.
+Concurrent calls for one key share a request. A successful `registerExperiment` or
+`updateExperiment` drops the cached answer for that experiment's key, so the next call reads it
+again.
 
 ## Experiment tags on captured logs
 
