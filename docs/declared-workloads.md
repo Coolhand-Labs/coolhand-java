@@ -26,6 +26,7 @@ declaration, sent as `llm_request_log.declared`.
 | `reporter` | Who is declaring (e.g. `"my-app"`). |
 | `workload` | `DeclaredWorkload.ofId(id)` for an existing workload, or `ofKey(key)` (find-or-created), with optional `name` and `description` (≤ 1000 characters). |
 | `template` | `DeclaredTemplate.ofId(id)` or `ofKey(key)` (`id` wins), with an optional `name`. |
+| `experiment` | `DeclaredExperiment.of(key, arm)` with an optional `withFingerprint(...)`: the A/B test arm the calls ran under. See [Experiment tags](#experiment-tags). |
 
 - An `id` references an existing record; an unknown or foreign id is a `422` and the **log is not saved**.
 - A `key` is find-or-created. `name`, `description` and `reporter` apply only when the record is
@@ -36,9 +37,9 @@ declaration, sent as `llm_request_log.declared`.
 
 ## Nesting
 
-Per field (`reporter`, `workload`, `template`) the **innermost** value wins. `workload` and
-`template` are replaced as a whole. A block that sets a `workload` without a `template` does
-**not** inherit the outer template.
+Per field (`reporter`, `workload`, `template`, `experiment`) the **innermost** value wins.
+`workload`, `template` and `experiment` are replaced as a whole. A block that sets a `workload`
+without a `template` does **not** inherit the outer template.
 
 ```java
 Coolhand.withContext(ctx(workload("Agent"), template("Agent/plan")), () -> {
@@ -59,6 +60,22 @@ The server drops the whole log for a bad declaration, so `withContext` checks it
   are fine;
 - descriptions: at most 1000 characters;
 - a template `key` with no workload in scope.
+
+## Experiment tags
+
+`experiment` tags the calls with the experiment arm they ran under, sent as
+`declared.experiment = {key, arm, fingerprint}`, so Coolhand can score each arm on its tagged logs
+(see [experiments.md](experiments.md)). It needs no workload or template.
+
+- `key` (at most 255 characters) and `arm` (at most 100) must start with a letter or digit and be
+  made of ASCII letters, digits and `_.:#/?!-`. `fingerprint` is optional: 1-64 lowercase hex
+  characters, and `null` counts as not given.
+- **An invalid tag never throws.** It is dropped (`key`, `arm` and `fingerprint` together) and the
+  block runs without it; the first invalid tag in a process logs one warning, later ones none,
+  since apps typically wrap every call.
+- An inner block that sets a tag replaces the outer one as a whole; one that sets none inherits the
+  outer tag, even if it declares a new workload or template. An inner block with an **invalid** tag
+  clears the outer one, so its calls never count toward the outer arm.
 
 ## Threads
 

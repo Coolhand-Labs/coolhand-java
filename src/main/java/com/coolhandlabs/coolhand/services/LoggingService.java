@@ -6,7 +6,6 @@ import com.coolhandlabs.coolhand.DeclaredContext;
 import com.coolhandlabs.coolhand.LogResponse;
 import com.coolhandlabs.coolhand.MatchedPattern;
 import com.coolhandlabs.coolhand.internal.JsText;
-import com.coolhandlabs.coolhand.internal.Log;
 import com.coolhandlabs.coolhand.model.GetLogContentOptions;
 import com.coolhandlabs.coolhand.model.Page;
 import com.coolhandlabs.coolhand.model.SearchLogsParams;
@@ -65,12 +64,7 @@ public final class LoggingService extends BaseService {
 
     // Server warnings mean the log was saved, but not as declared: surface them, never throw.
     private void logWarnings(List<String> warnings) {
-        if (silent) {
-            return;
-        }
-        for (String warning : warnings) {
-            Log.warn("[coolhand-java] ⚠️ Coolhand warning: " + warning);
-        }
+        warnings.forEach(warning -> warn("Coolhand warning: " + warning));
     }
 
     private void logRequestInfo(CallData callData, MatchedPattern matchedPattern) {

@@ -5,6 +5,7 @@ import com.coolhandlabs.coolhand.CoolhandException;
 import com.coolhandlabs.coolhand.CoolhandHttpException;
 import com.coolhandlabs.coolhand.Pagination;
 import com.coolhandlabs.coolhand.Version;
+import com.coolhandlabs.coolhand.internal.Background;
 import com.coolhandlabs.coolhand.internal.EntityKeys;
 import com.coolhandlabs.coolhand.internal.JsText;
 import com.coolhandlabs.coolhand.internal.Json;
@@ -26,6 +27,9 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
 /**
@@ -222,6 +226,45 @@ public abstract class BaseService {
         return builder;
     }
 
+    /** Puts {@code value} under {@code field} unless it is null (a field not given is not sent). */
+    protected static void putIfPresent(Map<String, Object> out, String field, Object value) {
+        if (value != null) {
+            out.put(field, value);
+        }
+    }
+
+    /**
+     * {@code future}, failed with a {@link CoolhandException} if it hasn't completed within
+     * {@code timeout}. {@link HttpRequest.Builder#timeout} bounds only the wait for the response
+     * headers, so a server that sends them and then stalls the body would otherwise hold the future
+     * open indefinitely. The deadline cancels {@code future} itself rather than using
+     * {@code orTimeout}: HttpClient's futures (and stages chained on them) abort the request and close
+     * its connection on {@code cancel(true)}, which a timeout on a dependent stage never reaches.
+     */
+    protected static <T> CompletableFuture<T> withDeadline(CompletableFuture<T> future, Duration timeout,
+            String errorPrefix) {
+        long millis = timeout.toMillis();
+        AtomicBoolean expired = new AtomicBoolean();
+        // Cancelling completes every dependent stage on the cancelling thread, so it runs on the pool
+        // rather than holding up the shared timer thread.
+        ScheduledFuture<?> deadline = Background.timers().schedule(() -> Background.executor().execute(() -> {
+            expired.set(true);
+            future.cancel(true);
+        }), millis, TimeUnit.MILLISECONDS);
+        future.whenComplete((value, error) -> deadline.cancel(false));
+        return future.handle((value, error) -> {
+            if (error == null) {
+                return value;
+            }
+            // Not just CancellationException: HttpClient may first fail the stage with its own
+            // "cancelled" IOException.
+            if (expired.get()) {
+                throw new CoolhandException(errorPrefix + ": no complete response within " + millis + " ms");
+            }
+            throw error instanceof CompletionException completion ? completion : new CompletionException(error);
+        });
+    }
+
     /** {@code data} plus the SDK collector string for {@code method}, appended last. */
     protected static Map<String, Object> withCollector(Map<String, Object> data, CollectionMethod method) {
         Map<String, Object> out = new LinkedHashMap<>(data);
@@ -390,9 +433,14 @@ public abstract class BaseService {
 
     /** GETs {@code url} and parses the JSON body, keeping the headers (e.g. for pagination). */
     protected CompletableFuture<JsonWithHeaders> getJsonWithHeaders(String url, String noun) {
+        return getJsonWithHeaders(url, noun, requestTimeout);
+    }
+
+    /** {@link #getJsonWithHeaders(String, String)} with {@code timeout} in place of the configured one. */
+    protected CompletableFuture<JsonWithHeaders> getJsonWithHeaders(String url, String noun, Duration timeout) {
         HttpRequest request;
         try {
-            request = request(url).header("Accept", "application/json").GET().build();
+            request = request(url).timeout(timeout).header("Accept", "application/json").GET().build();
         } catch (IllegalArgumentException e) {
             return CompletableFuture.failedFuture(new CoolhandException(noun + " request failed: " + describeError(e)));
         }
@@ -408,42 +456,65 @@ public abstract class BaseService {
     protected record Upserted(JsonNode record, boolean created) {}
 
     /**
-     * {@code PUT <endpoint>/by_key/<key>}: each {@code /}-separated segment percent-encoded on its
-     * own. Validates the key first (so a dry run rejects what a live run would), then resolves to
-     * empty on a dry run.
+     * Sends {@code body} as JSON with {@code method} ({@code POST}, {@code PUT}, {@code PATCH}) and
+     * returns the response text, failing like {@link #fetchWithHeaders}.
      */
-    protected CompletableFuture<Optional<Upserted>> putByKey(String key, Map<String, Object> body, String noun) {
+    protected CompletableFuture<RawResponse> sendJsonText(String url, String method, String body, String noun) {
+        HttpRequest request = request(url)
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json")
+                .method(method, HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+        return fetchWithHeaders(request, noun + " request failed");
+    }
+
+    /** {@link #sendJsonText} for an unserialised body, parsing the JSON object that comes back. */
+    protected CompletableFuture<JsonWithHeaders> sendJson(String url, String method, Object body, String noun) {
+        return sendJsonText(url, method, Json.stringify(body), noun)
+                .thenApply(raw -> new JsonWithHeaders(parseJsonObject(raw.text(), noun), raw.headers(), raw.status()));
+    }
+
+    /**
+     * {@code <endpoint>/by_key/<key>}: each {@code /}-separated segment percent-encoded on its own, so
+     * {@code Parser#call/squish:L2} becomes {@code Parser%23call/squish%3AL2}.
+     *
+     * @param context prefixes the error message, e.g. {@code "Workload upsert"}
+     * @throws IllegalArgumentException for a blank key or an empty, {@code .} or {@code ..} segment,
+     *     which URL resolution would drop and so retarget the request
+     */
+    protected String buildByKeyUrl(String key, String context) {
         if (key == null) {
-            throw new IllegalArgumentException(noun + " upsert: key must be a non-empty string");
+            throw new IllegalArgumentException(context + ": key must be a non-empty string");
         }
         String problem = EntityKeys.keyProblem(key);
         if (problem != null) {
-            throw new IllegalArgumentException(noun + " upsert: key " + problem + " (got: \"" + key + "\")");
+            throw new IllegalArgumentException(context + ": key " + problem + " (got: \"" + key + "\")");
         }
-        String[] segments = key.split("/", -1);
         StringBuilder encoded = new StringBuilder();
-        for (String segment : segments) {
+        for (String segment : key.split("/", -1)) {
             if (segment.equals(".") || segment.equals("..")) {
                 throw new IllegalArgumentException(
-                        noun + " upsert: key must not contain \".\" or \"..\" path segments (got: \"" + key + "\")");
+                        context + ": key must not contain \".\" or \"..\" path segments (got: \"" + key + "\")");
             }
             if (encoded.length() > 0) {
                 encoded.append('/');
             }
             encoded.append(JsText.encodeURIComponent(segment));
         }
-        String url = apiEndpoint + "/by_key/" + encoded;
+        return apiEndpoint + "/by_key/" + encoded;
+    }
+
+    /**
+     * {@code PUT <endpoint>/by_key/<key>} (see {@link #buildByKeyUrl}). Validates the key first (so a
+     * dry run rejects what a live run would), then resolves to empty on a dry run.
+     */
+    protected CompletableFuture<Optional<Upserted>> putByKey(String key, Map<String, Object> body, String noun) {
+        String url = buildByKeyUrl(key, noun + " upsert");
         if (dryRun) {
             log.info("🚫 DRY RUN: Skipping " + noun.toLowerCase(java.util.Locale.ROOT) + " upsert for key \"" + key + "\"");
             return CompletableFuture.completedFuture(Optional.empty());
         }
-        HttpRequest request = request(url)
-                .header("Content-Type", "application/json")
-                .header("Accept", "application/json")
-                .PUT(HttpRequest.BodyPublishers.ofString(Json.stringify(body), StandardCharsets.UTF_8))
-                .build();
-        return fetchWithHeaders(request, noun + " request failed").thenApply(raw ->
-                Optional.of(new Upserted(parseJsonObject(raw.text(), noun), raw.status() == 201)));
+        return sendJson(url, "PUT", body, noun).thenApply(r -> Optional.of(new Upserted(r.body(), r.status() == 201)));
     }
 
     /**
@@ -534,6 +605,11 @@ public abstract class BaseService {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /** A warning with the SDK prefix, shown unless {@code silent}. */
+    protected void warn(String message) {
+        log.warnUnlessSilent("[coolhand-java] ⚠️ " + message);
+    }
 
     protected void logSeparator() {
         log.info("═".repeat(60));

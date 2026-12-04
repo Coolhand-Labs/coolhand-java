@@ -244,6 +244,21 @@ before the block runs (`IllegalArgumentException`). See
 [docs/declared-workloads.md](docs/declared-workloads.md), including `upsertWorkload` /
 `upsertTemplate` and how to carry the context to other threads.
 
+### Experiments (A/B Tests)
+
+```java
+Experiment experiment = coolhand.registerExperiment(RegisterExperimentParams.builder()
+        .key("checkout-copy").name("Shorter checkout copy").evaluateAt(Instant.parse("2026-12-21T00:00:00Z"))
+        .arms(RegisterExperimentArm.champion("control"), RegisterExperimentArm.challenger("short"))
+        .build()).orElseThrow();                                   // private API key
+coolhand.experiments().expose(exposureEvent);                     // Squishling's events, batched; never throws
+Optional<ExperimentStatusInfo> status = coolhand.experimentStatus("checkout-copy");
+```
+
+List, read, register and end experiments with the private key; the experiment service and
+`experimentStatus` work with the ingest key, and `DeclaredExperiment` tags captured calls with an
+arm. See [docs/experiments.md](docs/experiments.md).
+
 ## Configuration Options
 
 | `CoolhandOptions` builder | Default | Meaning |
@@ -392,7 +407,8 @@ See [docs/manual-submission.md](docs/manual-submission.md).
 | Kind | Methods | On failure |
 |---|---|---|
 | Submissions | `logRequest`, `createFeedback`, `uploadClientFile` | `Optional.empty()`; error logged, never thrown |
-| Reads and admin writes | `search*`, `get*`, `list*`, `download*`, `update*`, `upsert*`, `link*`, `unlink*` | `CoolhandHttpException` (non-2xx, `status()`), `CoolhandException` (network, timeout, redirect, bad JSON) |
+| Experiment service | `experiments().register`/`expose`/`ended`, `experimentStatus` | never thrown; failures logged, `experimentStatus` returns `Optional.empty()` |
+| Reads and admin writes | `search*`, `get*`, `list*`, `download*`, `register*`, `update*`, `upsert*`, `link*`, `unlink*` | `CoolhandHttpException` (non-2xx, `status()`), `CoolhandException` (network, timeout, redirect, bad JSON) |
 | Invalid arguments | all | `IllegalArgumentException` before any request |
 | Captured calls | integrations | never affect the host call; logging failures are logged |
 
@@ -402,10 +418,10 @@ All three exception types are unchecked. Messages never contain the API key. Eac
 
 ## API Key
 
-Logging and feedback work with the public key. Reads, upserts, links and uploads need the
-**private** key (client-file administration needs a client admin's per-user key). The key is
-validated at construction (blank keys and keys with characters invalid in an HTTP header are
-rejected) and trimmed of surrounding whitespace.
+Logging, feedback, the experiment service and `experimentStatus` work with the public key.
+Reads, upserts, links and uploads need the **private** key (client-file administration needs a
+client admin's per-user key). The key is validated at construction (blank keys and keys with
+characters invalid in an HTTP header are rejected) and trimmed of surrounding whitespace.
 
 ## Differences from coolhand-node
 
@@ -436,6 +452,10 @@ Behavioural differences:
   sent); coolhand-node streams them.
 - **Read results** are Jackson `JsonNode`s inside typed envelopes (`Page`, `Pagination`,
   `FeedbackResponse`, `LogResponse`, ...), so new server fields are never lost.
+- **Experiment events** are sent from a daemon thread: events queued while a request is in flight
+  go out together in the next one (coolhand-node batches the events of one event-loop turn), and
+  pending events do not keep the JVM alive (coolhand-node's do). Call `coolhand.flush(Duration)`
+  or `close()` before exit, as for captured logs.
 - **Brotli** (`br`) responses are decoded only when `org.brotli:dec` is on the classpath;
   otherwise they are logged as received.
 
@@ -452,6 +472,7 @@ logs or exception messages, and requests to Coolhand never follow redirects. See
 
 - [Monitoring and integrations](docs/global-monitoring.md)
 - [Declared workloads and templates](docs/declared-workloads.md)
+- [Experiments (A/B tests)](docs/experiments.md)
 - [Exclude patterns](docs/exclude-patterns.md)
 - [Manual submission](docs/manual-submission.md)
 - [Feedback](docs/feedback.md) and [feedback links](docs/feedback-links.md)
@@ -469,6 +490,8 @@ mvn -B verify
 
 compiles for Java 17, runs the tests (no network: local servers stand in for the providers and
 the Coolhand API) and builds the main, sources and javadoc jars. CI runs it on Java 17, 21 and 25.
+Tests against a real Coolhand server are tagged `live` and excluded; `mvn -B test -Plive` runs only
+those, with the `COOLHAND_LIVE_*` variables their class documents.
 
 ## Publishing to Maven Central
 

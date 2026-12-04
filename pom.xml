@@ -141,6 +141,8 @@
         <version>3.6.1</version>
         <configuration>
           <redirectTestOutputToFile>true</redirectTestOutputToFile>
+          <!-- @Tag("live") tests call a real Coolhand server; run them with -Plive. -->
+          <excludedGroups>live</excludedGroups>
         </configuration>
       </plugin>
       <plugin>
@@ -192,4 +194,23 @@
       </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <!-- Only the @Tag("live") tests, e.g. `mvn -B test -Plive`; see ExperimentsLiveTest for the env vars. -->
+    <profile>
+      <id>live</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-surefire-plugin</artifactId>
+            <configuration>
+              <groups>live</groups>
+              <excludedGroups combine.self="override"></excludedGroups>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>

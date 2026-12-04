@@ -2,12 +2,9 @@ package com.coolhandlabs.coolhand.services;
 
 import com.coolhandlabs.coolhand.CoolhandException;
 import com.coolhandlabs.coolhand.internal.JsText;
-import com.coolhandlabs.coolhand.internal.Json;
 import com.coolhandlabs.coolhand.model.BulkLinkFeedbackResult;
 import com.coolhandlabs.coolhand.model.OptimizationFeedbackLink;
 import com.fasterxml.jackson.databind.JsonNode;
-import java.net.http.HttpRequest;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,12 +41,7 @@ public final class OptimizationFeedbackLinkService extends BaseService {
     }
 
     private CompletableFuture<JsonNode> postLinks(String url, Map<String, Object> payload) {
-        HttpRequest request = request(url)
-                .header("Content-Type", "application/json")
-                .header("Accept", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(payload), StandardCharsets.UTF_8))
-                .build();
-        return fetchOrThrow(request, "Feedback link request failed").thenApply(text -> parseJsonObject(text, "Feedback link"));
+        return sendJson(url, "POST", payload, "Feedback link").thenApply(JsonWithHeaders::body);
     }
 
     private static void putNote(Map<String, Object> payload, Object note) {

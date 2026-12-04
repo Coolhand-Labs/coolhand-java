@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.coolhandlabs.coolhand.model.ListExperimentsParams;
+import com.coolhandlabs.coolhand.model.UpdateExperimentParams;
 import com.coolhandlabs.coolhand.support.FakeServer;
 import com.coolhandlabs.coolhand.support.TestSupport;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -67,6 +69,38 @@ class CoolhandTest {
         assertEquals(TestSupport.json("{\"reporter\":\"me\",\"workload\":{\"key\":\"w\",\"name\":\"W\"}}"), log.get("declared"));
         assertEquals("/p", log.at("/metadata/project_path").asText());
         assertTrue(log.at("/raw_request/request_body").isNull());
+    }
+
+    @Test
+    void logRequestSendsAnExperimentTagWithNoWorkloadOrTemplate() {
+        Coolhand c = coolhand();
+        CallData call = CallData.builder().url("https://api.anthropic.com/v1/messages").statusCode(200).build();
+        Coolhand.withContext(DeclaredContext.builder().experiment(DeclaredExperiment.of("exp", "challenger")
+                .withFingerprint("ab12")).build(), () -> c.logRequest(call));
+        assertEquals(TestSupport.json("{\"experiment\":{\"key\":\"exp\",\"arm\":\"challenger\",\"fingerprint\":\"ab12\"}}"),
+                api.take().json().at("/llm_request_log/declared"));
+    }
+
+    @Test
+    void experimentReadsAndWritesGoToTheExperimentsEndpointAndEventsWaitForFlush() {
+        Coolhand c = coolhand();
+        api.on("/api/v2/experiments", FakeServer.json(200, "[{\"id\":\"exp_1\",\"key\":\"k\",\"arms\":[]}]"));
+        assertEquals("exp_1", c.listExperiments(ListExperimentsParams.builder().status("running").build()).items().get(0).id());
+        FakeServer.Received list = api.take();
+        assertEquals("/api/v2/experiments?status=running", list.target());
+        assertEquals(TestSupport.API_KEY, list.header("X-API-Key"));
+
+        api.on("/api/v2/experiments/", FakeServer.json(200, "{\"id\":\"exp_1\",\"status\":\"cancelled\",\"arms\":[]}"));
+        assertEquals("cancelled", c.updateExperiment("exp_1", UpdateExperimentParams.builder().status("cancelled").build())
+                .orElseThrow().status());
+        assertEquals("PATCH", api.take().method());
+
+        c.experiments().ended(Map.of("type", "experiment.ended", "experiment_key", "k", "fingerprint", "ab",
+                "ended_at", "2026-12-02T00:00:00Z"));
+        assertTrue(c.flush(Duration.ofSeconds(10)));
+        FakeServer.Received events = api.take();
+        assertEquals("/api/v2/experiment_events", events.path());
+        assertEquals("experiment.ended", events.json().at("/events/0/type").asText());
     }
 
     @Test

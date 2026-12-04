@@ -1,6 +1,7 @@
 package com.coolhandlabs.coolhand;
 
 import com.coolhandlabs.coolhand.interception.RequestMonitor;
+import com.coolhandlabs.coolhand.internal.Background;
 import com.coolhandlabs.coolhand.internal.DeclaredContexts;
 import com.coolhandlabs.coolhand.internal.Log;
 import com.coolhandlabs.coolhand.internal.UrlFilters;
@@ -8,24 +9,31 @@ import com.coolhandlabs.coolhand.model.ClientFile;
 import com.coolhandlabs.coolhand.model.ClientFileUpload;
 import com.coolhandlabs.coolhand.model.BulkLinkFeedbackResult;
 import com.coolhandlabs.coolhand.model.DownloadedClientFile;
+import com.coolhandlabs.coolhand.model.Experiment;
+import com.coolhandlabs.coolhand.model.ExperimentStatusInfo;
 import com.coolhandlabs.coolhand.model.GetLogContentOptions;
 import com.coolhandlabs.coolhand.model.ListClientFilesParams;
+import com.coolhandlabs.coolhand.model.ListExperimentsParams;
 import com.coolhandlabs.coolhand.model.ListReferencedFileSessionsParams;
 import com.coolhandlabs.coolhand.model.ListStepTemplatesParams;
 import com.coolhandlabs.coolhand.model.MetricsWindow;
 import com.coolhandlabs.coolhand.model.OptimizationFeedbackLink;
 import com.coolhandlabs.coolhand.model.Page;
+import com.coolhandlabs.coolhand.model.RegisterExperimentParams;
 import com.coolhandlabs.coolhand.model.SearchFeedbackParams;
 import com.coolhandlabs.coolhand.model.SearchHelpArticlesParams;
 import com.coolhandlabs.coolhand.model.SearchLogsParams;
 import com.coolhandlabs.coolhand.model.SearchReferencedFilesParams;
 import com.coolhandlabs.coolhand.model.SearchTemplatesParams;
 import com.coolhandlabs.coolhand.model.SearchWorkloadsParams;
+import com.coolhandlabs.coolhand.model.UpdateExperimentParams;
 import com.coolhandlabs.coolhand.model.UpsertResult;
 import com.coolhandlabs.coolhand.model.UpsertTemplateParams;
 import com.coolhandlabs.coolhand.model.UpsertWorkloadParams;
 import com.coolhandlabs.coolhand.services.BaseService;
 import com.coolhandlabs.coolhand.services.ClientFileService;
+import com.coolhandlabs.coolhand.services.ExperimentEventService;
+import com.coolhandlabs.coolhand.services.ExperimentService;
 import com.coolhandlabs.coolhand.services.FeedbackService;
 import com.coolhandlabs.coolhand.services.HelpCenterDocsService;
 import com.coolhandlabs.coolhand.services.LlmReferenceService;
@@ -83,6 +91,8 @@ public final class Coolhand implements AutoCloseable {
     private final LlmReferenceService llmReferenceService;
     private final HelpCenterDocsService helpCenterDocsService;
     private final OptimizationFeedbackLinkService optimizationFeedbackLinkService;
+    private final ExperimentService experimentService;
+    private final ExperimentEventService experimentEventService;
     private final RequestMonitor requestMonitor;
     private final Set<CompletableFuture<?>> pending = ConcurrentHashMap.newKeySet();
 
@@ -111,6 +121,8 @@ public final class Coolhand implements AutoCloseable {
         this.llmReferenceService = new LlmReferenceService(config);
         this.helpCenterDocsService = new HelpCenterDocsService(config);
         this.optimizationFeedbackLinkService = new OptimizationFeedbackLinkService(config);
+        this.experimentService = new ExperimentService(config);
+        this.experimentEventService = new ExperimentEventService(config);
         UrlFilters.warnOnGlobLikePatterns(options.excludeApiPatterns());
         List<String> exclude = options.excludeApiPatterns() != null ? options.excludeApiPatterns() : DEFAULT_EXCLUDE_API_PATTERNS;
         this.requestMonitor = new RequestMonitor(patternMatchingService, exclude, loggingService.getApiEndpoint(), silent,
@@ -142,15 +154,17 @@ public final class Coolhand implements AutoCloseable {
     /**
      * Runs {@code body} with {@code ctx} declared for every LLM call captured on this thread while it
      * runs (sent as {@code llm_request_log.declared}), and returns its result. Nests: per field the
-     * innermost value wins, workload and template are replaced wholesale, and a context that sets a
-     * workload without a template does not inherit the outer template. Exceptions from {@code body}
-     * propagate unchanged.
+     * innermost value wins, workload, template and experiment are replaced wholesale, and a context
+     * that sets a workload without a template does not inherit the outer template. Exceptions from
+     * {@code body} propagate unchanged.
      *
      * <p>The context is thread-scoped: work handed to other threads carries it only when wrapped with
      * {@link #wrapWithContext(Runnable)} (integrations snapshot it on the thread that sends the request).
      *
      * @throws IllegalArgumentException before {@code body} runs, for a malformed declaration (blank or
-     *     invalid key, over-long description, a template key with no workload in scope)
+     *     invalid key, over-long description, a template key with no workload in scope). An invalid
+     *     experiment tag never throws: it is dropped with a warning (once per process) and clears any
+     *     outer tag.
      */
     public static <T, E extends Exception> T withContext(DeclaredContext ctx, ContextCall<T, E> body) throws E {
         if (body == null) {
@@ -455,6 +469,83 @@ public final class Coolhand implements AutoCloseable {
         optimizationFeedbackLinkService.unlinkFeedback(optimizationId, linkId);
     }
 
+    // ------------------------------------------------------------------ experiments
+
+    /**
+     * The client's experiments (A/B tests), newest first (private API key). Filter by {@code status},
+     * {@code origin}, {@code kind} or {@code workloadId}; an unknown value is a {@code 422}. See
+     * {@code docs/experiments.md}.
+     */
+    public Page<Experiment> listExperiments(ListExperimentsParams params) {
+        return experimentService.listExperiments(params);
+    }
+
+    public Page<Experiment> listExperiments() {
+        return listExperiments(ListExperimentsParams.NONE);
+    }
+
+    /**
+     * One experiment by hashid, with its last evaluation (private API key).
+     *
+     * @throws IllegalArgumentException if {@code id} is blank or {@code .}/{@code ..}
+     */
+    public Experiment getExperiment(String id) {
+        return experimentService.getExperiment(id);
+    }
+
+    /**
+     * One experiment by the key it was registered with (private API key; with the ingest key use
+     * {@link #experimentStatus}).
+     *
+     * @throws IllegalArgumentException if {@code key} is blank or has an empty, {@code .} or {@code ..} segment
+     */
+    public Experiment getExperimentByKey(String key) {
+        return experimentService.getExperimentByKey(key);
+    }
+
+    /**
+     * Registers an A/B test: 2-10 arms, exactly one champion (private API key); empty on a dry run.
+     *
+     * @throws IllegalArgumentException if {@code params} is null (checked before any request, dry run included)
+     */
+    public Optional<Experiment> registerExperiment(RegisterExperimentParams params) {
+        return experimentService.registerExperiment(params);
+    }
+
+    /**
+     * Changes an experiment, or ends it with status {@code concluded}/{@code cancelled} (private API key); empty on a dry run.
+     *
+     * @throws IllegalArgumentException if {@code id} is blank or {@code .}/{@code ..}, or {@code params} is null or sets
+     *     no field (checked before any request, dry run included)
+     */
+    public Optional<Experiment> updateExperiment(String id, UpdateExperimentParams params) {
+        return experimentService.updateExperiment(id, params);
+    }
+
+    /**
+     * Whether an experiment, and each of its fingerprints, should still run. Works with the ingest key.
+     * Cached per key for 60 seconds.
+     *
+     * @return the status, or empty for an unknown key, any error or a timeout (not told apart: on
+     *     empty, fall back to the champion). Never throws.
+     */
+    public Optional<ExperimentStatusInfo> experimentStatus(String key) {
+        return experimentService.experimentStatus(key);
+    }
+
+    /**
+     * Squishling's experiment event queue, not the experiments API: to list, read, register or end
+     * experiments use {@link #listExperiments}, {@link #getExperiment}, {@link #registerExperiment} and
+     * {@link #updateExperiment}, or {@link #experimentService()}.
+     *
+     * <p>{@code register}, {@code expose} and {@code ended} queue Squishling's experiment events and
+     * return at once; they are batched to Coolhand with this client's key and never throw.
+     * {@link #flush(Duration)} waits for them.
+     */
+    public ExperimentEventService experiments() {
+        return experimentEventService;
+    }
+
     // ------------------------------------------------------------------ help center
 
     public Page<JsonNode> searchHelpArticles(SearchHelpArticlesParams params) {
@@ -496,27 +587,14 @@ public final class Coolhand implements AutoCloseable {
     }
 
     /**
-     * Waits until every captured call whose body has ended, and every submission started so far, has
-     * been handed to the Coolhand API (or failed), up to {@code timeout}.
+     * Waits until every captured call whose body has ended, every submission started so far and every
+     * queued experiment event has been handed to the Coolhand API (or failed), up to {@code timeout}.
      *
      * @return true if nothing was left pending
      */
     public boolean flush(Duration timeout) {
-        long deadline = System.nanoTime() + timeout.toNanos();
-        while (true) {
-            if (requestMonitor.pendingFinalizations() == 0 && pending.isEmpty()) {
-                return true;
-            }
-            if (System.nanoTime() >= deadline) {
-                return false;
-            }
-            try {
-                Thread.sleep(5);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return false;
-            }
-        }
+        return Background.awaitCondition(() -> requestMonitor.pendingFinalizations() == 0 && pending.isEmpty()
+                && experimentEventService.isIdle(), timeout);
     }
 
     /** {@link #flush(Duration)} with five seconds. The client stays usable. */
@@ -537,4 +615,5 @@ public final class Coolhand implements AutoCloseable {
     public LlmReferenceService llmReferenceService() { return llmReferenceService; }
     public HelpCenterDocsService helpCenterDocsService() { return helpCenterDocsService; }
     public OptimizationFeedbackLinkService optimizationFeedbackLinkService() { return optimizationFeedbackLinkService; }
+    public ExperimentService experimentService() { return experimentService; }
 }

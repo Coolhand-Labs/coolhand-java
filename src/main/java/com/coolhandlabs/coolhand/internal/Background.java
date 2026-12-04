@@ -1,11 +1,13 @@
 package com.coolhandlabs.coolhand.internal;
 
+import java.time.Duration;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 /**
  * Daemon threads for capture finalization (decompress, parse, redact, submit) and idle timers, so
@@ -38,5 +40,24 @@ public final class Background {
 
     public static ScheduledExecutorService timers() {
         return SCHEDULER;
+    }
+
+    /** Polls {@code done} until it is true or {@code timeout} passes; false on timeout or interrupt. */
+    public static boolean awaitCondition(BooleanSupplier done, Duration timeout) {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        while (true) {
+            if (done.getAsBoolean()) {
+                return true;
+            }
+            if (System.nanoTime() - deadline >= 0) {
+                return false;
+            }
+            try {
+                Thread.sleep(5);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
     }
 }

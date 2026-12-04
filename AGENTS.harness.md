@@ -93,8 +93,9 @@ Not a mock. Make real calls to `baseUrl`.
 network, so the live test for your method must **skip itself** unless both environment
 variables are set: `COOLHAND_LIVE_BASE_URL` (= `baseUrl`) and `COOLHAND_LIVE_API_KEY`
 (= `apiKey`). Put it in its own `*Live*` class/file so it is obviously separate from the
-``support/FakeServer``-based tests. It still must exist and still must pass against the real server in this
-run — a skipped live test is not proof.
+``support/FakeServer``-based tests, and tag the class `@Tag("live")`: surefire excludes that tag, so
+`mvn -B verify` never runs it, and `mvn -B test -Plive` runs only the live tests. It still must exist
+and still must pass against the real server in this run — a skipped live test is not proof.
 
 Never write `apiKey` into a file, a test fixture or a commit; read it from the environment.
 

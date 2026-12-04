@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -191,6 +192,36 @@ public final class FakeServer implements AutoCloseable {
                 try (OutputStream os = ex.getResponseBody()) {
                     os.write(body);
                 }
+            }
+        };
+    }
+
+    /**
+     * Sends {@code status} headers and the first byte of the JSON {@code body}, then stalls until
+     * {@code release} (at most 10 seconds) before finishing it. While stalled it writes a space (JSON
+     * whitespace) every 20 ms, so a client that closes the connection makes a write fail; it then
+     * counts down {@code clientGone} and gives up.
+     */
+    public static Responder stalledBody(int status, String body, CountDownLatch release, CountDownLatch clientGone) {
+        return (req, ex) -> {
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(status, 0);
+            OutputStream os = ex.getResponseBody();
+            try {
+                os.write(bytes, 0, 1);
+                os.flush();
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                while (!release.await(20, TimeUnit.MILLISECONDS) && System.nanoTime() - deadline < 0) {
+                    os.write(' ');
+                    os.flush();
+                }
+                os.write(bytes, 1, bytes.length - 1);
+                os.close();
+            } catch (IOException e) {
+                clientGone.countDown();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             }
         };
     }
