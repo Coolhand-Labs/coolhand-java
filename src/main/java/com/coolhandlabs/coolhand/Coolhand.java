@@ -394,6 +394,11 @@ public final class Coolhand implements AutoCloseable {
         return workloadService.searchWorkloads(params);
     }
 
+    /** One workload by hashid (private API key); throws {@link CoolhandHttpException} (404 for an unknown id). */
+    public JsonNode getWorkload(String id) {
+        return workloadService.getWorkload(id);
+    }
+
     /** Creates or updates a workload by key (private API key); empty on a dry run. */
     public Optional<UpsertResult> upsertWorkload(UpsertWorkloadParams params) {
         return workloadService.upsert(params);
