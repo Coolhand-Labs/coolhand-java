@@ -116,7 +116,7 @@ class ReadServicesTest {
         assertEquals("/api/v2/workloads/j35494sql6yd", got.target());
         assertEquals(TestSupport.API_KEY, got.header("X-API-Key"));
         assertEquals("Triage", workload.get("name").asText());
-        assertEquals(true, workload.get("archived").asBoolean());
+        assertTrue(workload.get("archived").asBoolean());
 
         s.getWorkload("a/b c");
         assertEquals("/api/v2/workloads/a%2Fb%20c", api.take().path());

@@ -22,7 +22,9 @@ of compiler and javadoc warnings.
 
 The tests never touch the network: `support/FakeServer` (a `com.sun.net.httpserver.HttpServer`)
 stands in for both the LLM provider and the Coolhand API, and integration tests assert the JSON
-actually posted.
+actually posted. The one exception is `src/test/java/.../live/`: those tests call a real server and are
+skipped unless `COOLHAND_LIVE_BASE_URL` and `COOLHAND_LIVE_API_KEY` (a private key) are both set, so run them
+against a scratch server, never production.
 
 ## Pull requests
 

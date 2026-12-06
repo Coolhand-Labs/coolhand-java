@@ -22,6 +22,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 @EnabledIfEnvironmentVariable(named = "COOLHAND_LIVE_BASE_URL", matches = ".+")
 @EnabledIfEnvironmentVariable(named = "COOLHAND_LIVE_API_KEY", matches = ".+")
 class WorkloadLiveTest {
+    // Excludes log_count and last_activity: they move with live traffic between the list and get calls.
     private static final List<String> STABLE_FIELDS = List.of("id", "name", "description", "external_key", "reporter",
             "archived", "system", "merged", "maturity", "maturity_override", "archive_suggested", "template_count",
             "draft_template_count");
@@ -47,7 +48,6 @@ class WorkloadLiveTest {
         assertFalse(fetched.has("templates"));
         for (String field : STABLE_FIELDS) {
             assertTrue(fetched.has(field), "missing field " + field);
-            // log_count and last_activity move with live traffic between the two calls, so they are not compared.
             assertEquals(listed.get(field), fetched.get(field), field);
         }
         assertTrue(fetched.has("log_count"));
