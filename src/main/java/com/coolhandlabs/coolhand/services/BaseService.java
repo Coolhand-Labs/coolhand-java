@@ -150,6 +150,13 @@ public abstract class BaseService {
                 "baseUrl must use https:// (got: \"" + shown + "\"). For local dev, http://localhost is allowed.");
     }
 
+    /** The config with its key defaulted to {@code COOLHAND_API_KEY}, or to none: for the public, keyless services. */
+    static ServiceConfig withEnvKey(ServiceConfig config) {
+        String key = config.apiKey() != null ? config.apiKey() : System.getenv("COOLHAND_API_KEY");
+        return new ServiceConfig(key == null ? "" : key, config.silent(), config.debug(), config.dryRun(),
+                config.baseUrl(), config.requestTimeout(), config.httpClient());
+    }
+
     static String normalizeApiKey(String raw, boolean allowAnonymous) {
         if (allowAnonymous && (raw == null || JsText.trim(raw).isEmpty())) {
             return "";
@@ -582,6 +589,12 @@ public abstract class BaseService {
             if (value != null) {
                 params.put(name, value instanceof Number n ? JsText.jsNumber(n) : String.valueOf(value));
             }
+            return this;
+        }
+
+        /** Sets each entry as {@code q[<name>]=<value>}, the Ransack predicate form. */
+        public Query ransack(Map<String, ?> predicates) {
+            predicates.forEach((name, value) -> set("q[" + name + "]", value));
             return this;
         }
 

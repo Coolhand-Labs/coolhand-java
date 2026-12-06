@@ -196,6 +196,20 @@ new HelpCenterDocsService().searchHelpArticles(SearchHelpArticlesParams.query("l
 
 See [docs/help-center.md](docs/help-center.md).
 
+## Searching the Model Catalog
+
+```java
+List<JsonNode> models = coolhand.searchModels(SearchModelsParams.builder().sourceApi("openai").capability("vision").build());
+JsonNode model = coolhand.getModel("openai-gpt-4o");
+
+new ModelCatalogService().searchModels(SearchModelsParams.NONE); // no key needed, but limited to 1 request/minute anonymously
+```
+
+Anonymous callers are limited to 1 request per minute per IP; only a private API key lifts the limit (a
+public key does not), and `searchModels` and `getModel` share that budget. The whole catalog comes back in
+one call, so cache the result. See
+[docs/model-catalog.md](docs/model-catalog.md).
+
 ## Reading Referenced Files
 
 ```java
@@ -436,6 +450,8 @@ Behavioural differences:
   sent); coolhand-node streams them.
 - **Read results** are Jackson `JsonNode`s inside typed envelopes (`Page`, `Pagination`,
   `FeedbackResponse`, `LogResponse`, ...), so new server fields are never lost.
+- **Model catalog filters**: `searchModels` trims the scalar filters (`sourceApi`, `provider`, `model`,
+  `modelType`, `sort`) before sending them and drops blank ones; coolhand-node sends them as given.
 - **Brotli** (`br`) responses are decoded only when `org.brotli:dec` is on the classpath;
   otherwise they are logged as received.
 
@@ -460,6 +476,7 @@ logs or exception messages, and requests to Coolhand never follow redirects. See
   [referenced files](docs/llm-reference-search.md)
 - [Client files](docs/client-file-upload.md)
 - [Help center](docs/help-center.md)
+- [Model catalog](docs/model-catalog.md)
 
 ## Building
 

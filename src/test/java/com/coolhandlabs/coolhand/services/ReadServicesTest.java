@@ -6,8 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.coolhandlabs.coolhand.Coolhand;
 import com.coolhandlabs.coolhand.CoolhandException;
 import com.coolhandlabs.coolhand.CoolhandHttpException;
+import com.coolhandlabs.coolhand.CoolhandOptions;
 import com.coolhandlabs.coolhand.model.BulkLinkFeedbackResult;
 import com.coolhandlabs.coolhand.model.ClientFile;
 import com.coolhandlabs.coolhand.model.ClientFileUpload;
@@ -18,6 +20,7 @@ import com.coolhandlabs.coolhand.model.ListStepTemplatesParams;
 import com.coolhandlabs.coolhand.model.MetricsWindow;
 import com.coolhandlabs.coolhand.model.Page;
 import com.coolhandlabs.coolhand.model.SearchHelpArticlesParams;
+import com.coolhandlabs.coolhand.model.SearchModelsParams;
 import com.coolhandlabs.coolhand.model.SearchReferencedFilesParams;
 import com.coolhandlabs.coolhand.model.SearchTemplatesParams;
 import com.coolhandlabs.coolhand.model.SearchWorkloadsParams;
@@ -30,6 +33,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -149,6 +153,107 @@ class ReadServicesTest {
         api.take();
         api.on("/api/v2/public_content/", FakeServer.json(200, "{\"slug\":\"x\",\"body\":\"# X\"}"));
         assertEquals("# X", anonymous.getHelpArticle("x").get("body").asText());
+    }
+
+    @Test
+    void modelCatalogSearchIsKeylessAndEncodesFilters() {
+        api.on("/api/v2/inference_apis", FakeServer.json(200, "[{\"slug\":\"gpt-4o\",\"source_api\":\"openai\"}]"));
+        ModelCatalogService anonymous = new ModelCatalogService(ServiceConfig.builder().apiKey("").baseUrl(api.baseUrl()).build());
+        List<JsonNode> models = anonymous.searchModels(SearchModelsParams.builder().sourceApi(" openai ").provider("  ")
+                .model("gpt").modelType("chat").sort("per_input_cost asc").capability("vision", "function_calling")
+                .inputModality(List.of("text", " ", "image")).outputModality(List.of()).availableForBakeoff(true)
+                .includeDeprecated(false).predicate("per_input_cost_lteq", 1).build());
+        assertEquals("gpt-4o", models.get(0).get("slug").asText());
+        FakeServer.Received r = api.take();
+        assertEquals("/api/v2/inference_apis?q%5Bper_input_cost_lteq%5D=1&q%5Bsource_api_eq%5D=openai&q%5Bmodel_cont%5D=gpt"
+                + "&q%5Bmodel_type_eq%5D=chat&q%5Bs%5D=per_input_cost+asc&capability=vision%2Cfunction_calling"
+                + "&input_modality=text%2Cimage&available_for_bakeoff=true&include_deprecated=false", r.target());
+        assertNull(r.header("X-API-Key"));
+
+        new ModelCatalogService(config()).searchModels(SearchModelsParams.NONE);
+        FakeServer.Received keyed = api.take();
+        assertEquals("/api/v2/inference_apis", keyed.target());
+        assertEquals(TestSupport.API_KEY, keyed.header("X-API-Key"));
+
+        api.on("/api/v2/inference_apis", FakeServer.json(200, "{\"error\":\"nope\"}"));
+        assertEquals("Model catalog response was not a JSON array",
+                assertThrows(CoolhandException.class, () -> anonymous.searchModels(null)).getMessage());
+        api.on("/api/v2/inference_apis", FakeServer.json(400, "{\"error\":\"bad filter\"}"));
+        assertEquals(400, assertThrows(CoolhandHttpException.class, () -> anonymous.searchModels(SearchModelsParams.NONE)).status());
+    }
+
+    @Test
+    void modelCatalogGetModelEncodesTheSlugAndRejectsBadOnesBeforeRequesting() {
+        ModelCatalogService s = new ModelCatalogService(ServiceConfig.builder().apiKey("").baseUrl(api.baseUrl()).build());
+        for (String bad : new String[] {null, "", "  ", ".", ".."}) {
+            assertThrows(IllegalArgumentException.class, () -> s.getModel(bad));
+        }
+        assertNull(api.poll(Duration.ofMillis(50)));
+
+        api.on("/api/v2/inference_apis/", FakeServer.json(200, "{\"slug\":\"a/b\",\"pricing_tiers\":[]}"));
+        assertEquals("a/b", s.getModel("a/b").get("slug").asText());
+        FakeServer.Received r = api.take();
+        assertEquals("/api/v2/inference_apis/a%2Fb", r.target());
+        assertNull(r.header("X-API-Key"));
+
+        api.on("/api/v2/inference_apis/", FakeServer.json(404, "{\"error\":\"not found\"}"));
+        assertEquals(404, assertThrows(CoolhandHttpException.class, () -> s.getModel("missing")).status());
+    }
+
+    @Test
+    void modelCatalogSearchRowSlugFeedsGetModel() {
+        ModelCatalogService s = new ModelCatalogService(ServiceConfig.builder().apiKey("").baseUrl(api.baseUrl()).build());
+        api.on("/api/v2/inference_apis", FakeServer.json(200,
+                "[{\"slug\":\"openai-gpt-4o\",\"model\":\"gpt-4o\"},{\"slug\":\"openai-gpt-4o-mini\",\"model\":\"gpt-4o-mini\"}]"));
+        JsonNode row = s.searchModels(SearchModelsParams.builder().model("gpt-4o").build()).get(1);
+        api.take();
+
+        api.on("/api/v2/inference_apis/", FakeServer.json(200, "{\"slug\":\"openai-gpt-4o-mini\",\"pricing_tiers\":[]}"));
+        JsonNode model = s.getModel(row.get("slug").asText());
+        assertEquals("/api/v2/inference_apis/openai-gpt-4o-mini", api.take().target());
+        assertEquals(row.get("slug").asText(), model.get("slug").asText());
+    }
+
+    @Test
+    void modelCatalogNamedFiltersWinOverPredicatesAndFalseBooleansAreSent() {
+        api.on("/api/v2/inference_apis", FakeServer.json(200, "[]"));
+        ModelCatalogService s = new ModelCatalogService(ServiceConfig.builder().apiKey("").baseUrl(api.baseUrl()).build());
+        assertTrue(s.searchModels(SearchModelsParams.builder().predicate("source_api_eq", "anthropic").sourceApi("openai")
+                .predicate("context_window_gteq", null).availableForBakeoff(false).build()).isEmpty());
+        assertEquals("/api/v2/inference_apis?q%5Bsource_api_eq%5D=openai&available_for_bakeoff=false", api.take().target());
+    }
+
+    @Test
+    void modelCatalogParamsRejectBadPredicatesAndDropNullListEntries() {
+        assertThrows(IllegalArgumentException.class, () -> SearchModelsParams.builder().predicate(null, 1).build());
+        assertThrows(IllegalArgumentException.class, () -> SearchModelsParams.builder().predicate(" ", 1).build());
+        assertThrows(IllegalArgumentException.class,
+                () -> SearchModelsParams.builder().predicate("model_type_in", List.of("chat", "embedding")).build());
+        assertThrows(IllegalArgumentException.class,
+                () -> SearchModelsParams.builder().predicate("model_type_in", new String[] {"chat"}).build());
+
+        SearchModelsParams params = SearchModelsParams.builder().capability(Arrays.asList("vision", null, "function_calling"))
+                .inputModality((String[]) null).build();
+        assertEquals(List.of("vision", "function_calling"), params.capability());
+        assertNull(params.inputModality());
+
+        StringBuilder mutable = new StringBuilder("openai");
+        SearchModelsParams snapshot = SearchModelsParams.builder().predicate("source_api_eq", mutable).build();
+        mutable.append("-changed");
+        assertEquals("openai", snapshot.predicates().get("source_api_eq"));
+    }
+
+    @Test
+    void coolhandFacadeSearchesAndGetsModelsWithItsKey() {
+        api.on("/api/v2/inference_apis", FakeServer.json(200, "[{\"slug\":\"openai-gpt-4o\"}]"));
+        Coolhand coolhand = new Coolhand(CoolhandOptions.builder().apiKey(TestSupport.API_KEY).baseUrl(api.baseUrl()).build());
+        assertEquals("openai-gpt-4o", coolhand.searchModels(SearchModelsParams.NONE).get(0).get("slug").asText());
+        assertEquals(TestSupport.API_KEY, api.take().header("X-API-Key"));
+        api.on("/api/v2/inference_apis/", FakeServer.json(200, "{\"slug\":\"openai-gpt-4o\"}"));
+        assertEquals("openai-gpt-4o", coolhand.getModel("openai-gpt-4o").get("slug").asText());
+        FakeServer.Received r = api.take();
+        assertEquals("/api/v2/inference_apis/openai-gpt-4o", r.target());
+        assertEquals(TestSupport.API_KEY, r.header("X-API-Key"));
     }
 
     @Test

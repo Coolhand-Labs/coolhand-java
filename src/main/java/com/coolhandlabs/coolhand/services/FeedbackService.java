@@ -101,7 +101,7 @@ public final class FeedbackService extends BaseService {
     public CompletableFuture<Page<JsonNode>> searchFeedbackAsync(SearchFeedbackParams params) {
         SearchFeedbackParams p = params == null ? SearchFeedbackParams.NONE : params;
         Query q = new Query();
-        p.predicates().forEach((key, value) -> q.set("q[" + key + "]", value));
+        q.ransack(p.predicates());
         q.set("page", p.page());
         q.set("per", p.per());
         return getJson(q.appendTo(apiEndpoint), "Feedback").thenApply(body -> {

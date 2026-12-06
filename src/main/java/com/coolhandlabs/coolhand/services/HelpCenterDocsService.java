@@ -22,12 +22,6 @@ public final class HelpCenterDocsService extends BaseService {
         super(withEnvKey(config), "/api/v2/public_content", true);
     }
 
-    private static ServiceConfig withEnvKey(ServiceConfig config) {
-        String key = config.apiKey() != null ? config.apiKey() : System.getenv("COOLHAND_API_KEY");
-        return new ServiceConfig(key == null ? "" : key, config.silent(), config.debug(), config.dryRun(),
-                config.baseUrl(), config.requestTimeout(), config.httpClient());
-    }
-
     public CompletableFuture<Page<JsonNode>> searchHelpArticlesAsync(SearchHelpArticlesParams params) {
         SearchHelpArticlesParams p = params == null ? SearchHelpArticlesParams.NONE : params;
         String query = p.query() == null || JsText.trim(p.query()).isEmpty() ? null : JsText.trim(p.query());
