@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
-/** Workloads: list with cost/performance metrics, and upsert by key ({@code /api/v2/workloads}). */
+/** Workloads: list with cost/performance metrics, get one, and upsert by key ({@code /api/v2/workloads}). */
 public final class WorkloadService extends BaseService {
     public WorkloadService(ServiceConfig config) {
         super(config, "/api/v2/workloads");
@@ -30,6 +30,18 @@ public final class WorkloadService extends BaseService {
 
     public Page<JsonNode> searchWorkloads(SearchWorkloadsParams params) {
         return await(searchWorkloadsAsync(params));
+    }
+
+    /**
+     * One workload by hashid, with the same fields as a list row but no {@code metrics} or {@code templates}.
+     * Archived and system workloads are returned too; an unknown id, or one owned by another client, is a 404.
+     */
+    public CompletableFuture<JsonNode> getWorkloadAsync(String id) {
+        return getJson(buildResourceUrl(id, "getWorkload: id must be a non-empty string"), "Workload");
+    }
+
+    public JsonNode getWorkload(String id) {
+        return await(getWorkloadAsync(id));
     }
 
     /** Creates or updates a workload by key (private key); empty on a dry run. */

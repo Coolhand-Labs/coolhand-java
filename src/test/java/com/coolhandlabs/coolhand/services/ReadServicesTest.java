@@ -107,6 +107,41 @@ class ReadServicesTest {
     }
 
     @Test
+    void getWorkloadFetchesOneById() {
+        api.on("/api/v2/workloads/", FakeServer.json(200, "{\"id\":\"j35494sql6yd\",\"name\":\"Triage\",\"archived\":true}"));
+        WorkloadService s = new WorkloadService(config());
+        JsonNode workload = s.getWorkload("j35494sql6yd");
+        FakeServer.Received got = api.take();
+        assertEquals("GET", got.method());
+        assertEquals("/api/v2/workloads/j35494sql6yd", got.target());
+        assertEquals(TestSupport.API_KEY, got.header("X-API-Key"));
+        assertEquals("Triage", workload.get("name").asText());
+        assertTrue(workload.get("archived").asBoolean());
+
+        s.getWorkload("a/b c");
+        assertEquals("/api/v2/workloads/a%2Fb%20c", api.take().path());
+
+        for (String bad : new String[] {null, "", "   ", ".", ".."}) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> s.getWorkload(bad));
+            assertEquals("getWorkload: id must be a non-empty string", e.getMessage());
+        }
+        assertNull(api.poll(Duration.ofMillis(200)));
+    }
+
+    @Test
+    void getWorkloadMapsHttpErrorsToTheirStatus() {
+        WorkloadService s = new WorkloadService(config());
+        int[] statuses = {401, 404, 504};
+        String[] bodies = {"{\"error\":\"Invalid API key\"}", "{\"errors\":{\"base\":[\"not found\"]}}",
+                "{\"errors\":{\"system\":[\"timeout\"]}}"};
+        for (int i = 0; i < statuses.length; i++) {
+            api.on("/api/v2/workloads/", FakeServer.json(statuses[i], bodies[i]));
+            assertEquals(statuses[i], assertThrows(CoolhandHttpException.class, () -> s.getWorkload("abc")).status());
+            api.take();
+        }
+    }
+
+    @Test
     void stepTemplates() {
         api.on("/api/v2/step_templates", FakeServer.json(200, "[{\"id\":3}]"));
         StepTemplateService s = new StepTemplateService(config());
