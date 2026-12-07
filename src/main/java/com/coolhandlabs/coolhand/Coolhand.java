@@ -11,8 +11,11 @@ import com.coolhandlabs.coolhand.model.DownloadedClientFile;
 import com.coolhandlabs.coolhand.model.GetLogContentOptions;
 import com.coolhandlabs.coolhand.model.ListClientFilesParams;
 import com.coolhandlabs.coolhand.model.ListReferencedFileSessionsParams;
+import com.coolhandlabs.coolhand.model.ListOptimizationsParams;
 import com.coolhandlabs.coolhand.model.ListStepTemplatesParams;
 import com.coolhandlabs.coolhand.model.MetricsWindow;
+import com.coolhandlabs.coolhand.model.Optimization;
+import com.coolhandlabs.coolhand.model.OptimizationDetail;
 import com.coolhandlabs.coolhand.model.OptimizationFeedbackLink;
 import com.coolhandlabs.coolhand.model.Page;
 import com.coolhandlabs.coolhand.model.SearchFeedbackParams;
@@ -31,6 +34,7 @@ import com.coolhandlabs.coolhand.services.HelpCenterDocsService;
 import com.coolhandlabs.coolhand.services.LlmReferenceService;
 import com.coolhandlabs.coolhand.services.LoggingService;
 import com.coolhandlabs.coolhand.services.OptimizationFeedbackLinkService;
+import com.coolhandlabs.coolhand.services.OptimizationService;
 import com.coolhandlabs.coolhand.services.PatternMatchingService;
 import com.coolhandlabs.coolhand.services.ServiceConfig;
 import com.coolhandlabs.coolhand.services.StepTemplateService;
@@ -82,6 +86,7 @@ public final class Coolhand implements AutoCloseable {
     private final ClientFileService clientFileService;
     private final LlmReferenceService llmReferenceService;
     private final HelpCenterDocsService helpCenterDocsService;
+    private final OptimizationService optimizationService;
     private final OptimizationFeedbackLinkService optimizationFeedbackLinkService;
     private final RequestMonitor requestMonitor;
     private final Set<CompletableFuture<?>> pending = ConcurrentHashMap.newKeySet();
@@ -110,6 +115,7 @@ public final class Coolhand implements AutoCloseable {
         this.clientFileService = new ClientFileService(config);
         this.llmReferenceService = new LlmReferenceService(config);
         this.helpCenterDocsService = new HelpCenterDocsService(config);
+        this.optimizationService = new OptimizationService(config);
         this.optimizationFeedbackLinkService = new OptimizationFeedbackLinkService(config);
         UrlFilters.warnOnGlobLikePatterns(options.excludeApiPatterns());
         List<String> exclude = options.excludeApiPatterns() != null ? options.excludeApiPatterns() : DEFAULT_EXCLUDE_API_PATTERNS;
@@ -433,6 +439,18 @@ public final class Coolhand implements AutoCloseable {
         return clientFileService.updateClientFileStatus(id, status);
     }
 
+    // ------------------------------------------------------------------ optimizations
+
+    /** Lists the client's optimizations, highest impact first by default (private API key). */
+    public Page<Optimization> listOptimizations(ListOptimizationsParams params) {
+        return optimizationService.listOptimizations(params);
+    }
+
+    /** One optimization by hashid, with the agent brief while it is proposed (private API key). */
+    public OptimizationDetail getOptimization(String id) {
+        return optimizationService.getOptimization(id);
+    }
+
     // ------------------------------------------------------------------ optimization links
 
     public Optional<OptimizationFeedbackLink> linkFeedback(String optimizationId, String feedbackId) {
@@ -536,5 +554,6 @@ public final class Coolhand implements AutoCloseable {
     public ClientFileService clientFileService() { return clientFileService; }
     public LlmReferenceService llmReferenceService() { return llmReferenceService; }
     public HelpCenterDocsService helpCenterDocsService() { return helpCenterDocsService; }
+    public OptimizationService optimizationService() { return optimizationService; }
     public OptimizationFeedbackLinkService optimizationFeedbackLinkService() { return optimizationFeedbackLinkService; }
 }

@@ -217,6 +217,15 @@ coolhand.updateClientFileStatus(id, "published");
 
 See [docs/client-file-upload.md](docs/client-file-upload.md).
 
+### Read Optimizations
+
+```java
+Page<Optimization> optimizations = coolhand.listOptimizations(ListOptimizationsParams.builder().status("proposed").build());
+OptimizationDetail detail = coolhand.getOptimization(optimizations.items().get(0).id());
+```
+
+See [docs/optimizations.md](docs/optimizations.md).
+
 ### Link Feedback to an Optimization
 
 ```java
@@ -432,6 +441,9 @@ Behavioural differences:
   reading to end of input, so when the host closes a non-streamed body early the capture reads the
   rest (up to 50 MiB) and logs a complete call. Streamed bodies (SSE, NDJSON, AWS event streams)
   closed early are logged as incomplete, as in coolhand-node.
+- **Optimizations** return `Page<Optimization>` (like every Java list) rather than `{ optimizations, pagination }`,
+  and `getOptimization` returns an `OptimizationDetail` wrapping the `Optimization` instead of extending it
+  (records cannot extend). Omitted fields are empty `Optional`s, not `undefined`.
 - **Request bodies** of captured calls are read in full before sending (so they can be logged and
   sent); coolhand-node streams them.
 - **Read results** are Jackson `JsonNode`s inside typed envelopes (`Page`, `Pagination`,
@@ -455,6 +467,7 @@ logs or exception messages, and requests to Coolhand never follow redirects. See
 - [Exclude patterns](docs/exclude-patterns.md)
 - [Manual submission](docs/manual-submission.md)
 - [Feedback](docs/feedback.md) and [feedback links](docs/feedback-links.md)
+- [Optimizations](docs/optimizations.md)
 - [Log search](docs/log-search.md), [template search](docs/template-search.md),
   [step templates](docs/step-templates.md), [workloads](docs/workload-search.md),
   [referenced files](docs/llm-reference-search.md)
