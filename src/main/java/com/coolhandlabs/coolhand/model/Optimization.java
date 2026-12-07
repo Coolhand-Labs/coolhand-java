@@ -51,7 +51,8 @@ import java.util.Optional;
  *     merged in the client's repository), {@code merged_change_suggestion} (a Coolhand change suggestion
  *     was merged) or {@code manual}
  * @param completedAt ISO 8601 UTC time, only while {@code status} is {@code completed}
- * @param raw the full JSON record, so fields the server adds later are not lost
+ * @param raw the full JSON record, so fields the server adds later stay reachable (a warning's own
+ *     extra fields are only in {@code raw().get("warnings")})
  */
 public record Optimization(String id, String title, String status, String optimizationType, String category,
         String complexity, String impact, String clientName, String templateId, String templateName,

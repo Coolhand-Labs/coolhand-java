@@ -208,6 +208,17 @@ class OptimizationServiceTest {
     }
 
     @Test
+    void anExplicitNullOrWrongTypedOptionalFieldReadsAsAbsentNotDefaulted() {
+        api.on("/api/v2/optimizations", FakeServer.json(200, "[" + PROPOSED
+                .replace("\"created_at\"", "\"pr_number\":\"42\",\"completion_source\":null,\"dismissed_at\":null,\"created_at\"") + "]"));
+        Optimization o = service().listOptimizations(null).items().get(0);
+
+        assertTrue(o.prNumber().isEmpty());
+        assertTrue(o.completionSource().isEmpty());
+        assertTrue(o.dismissedAt().isEmpty());
+    }
+
+    @Test
     void listItemsWithAbsentOptionalsKeepThemAbsentInGetToo() {
         api.on("/api/v2/optimizations/", FakeServer.json(200, PROPOSED));
         OptimizationDetail d = service().getOptimization("opt1");
