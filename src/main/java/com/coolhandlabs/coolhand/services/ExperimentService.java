@@ -22,9 +22,7 @@ public final class ExperimentService extends BaseService {
                 .set("workload_id", p.workloadId())
                 .set("page", p.page())
                 .set("per", p.per());
-        return listPage(q.appendTo(apiEndpoint), "Experiment", p.page(), p.per())
-                .thenApply(page -> new Page<>(page.items().stream().map(ExperimentSummary::fromJson).toList(),
-                        page.pagination()));
+        return listPage(q.appendTo(apiEndpoint), "Experiment", p.page(), p.per(), ExperimentSummary::fromJson);
     }
 
     public Page<ExperimentSummary> listExperiments(ListExperimentsParams params) {

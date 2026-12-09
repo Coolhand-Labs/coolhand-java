@@ -30,9 +30,8 @@ public record ExperimentDetail(ExperimentSummary summary, ExperimentResult resul
 
     public static ExperimentDetail fromJson(JsonNode node) {
         Json.requireObject(node, "Experiment");
-        JsonNode result = node.get("result");
         return new ExperimentDetail(ExperimentSummary.fromJson(node, FIELDS),
-                result == null || result.isNull() ? ExperimentResult.NOT_EVALUATED : ExperimentResult.fromJson(result),
+                Json.optional(node, "result").map(ExperimentResult::fromJson).orElse(ExperimentResult.NOT_EVALUATED),
                 Json.array(node, "revisions", "Experiment").stream().map(ExperimentRevision::fromJson).toList());
     }
 }

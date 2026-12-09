@@ -1,6 +1,7 @@
 package com.coolhandlabs.coolhand.services;
 
 import com.coolhandlabs.coolhand.internal.JsText;
+import com.coolhandlabs.coolhand.internal.Json;
 import com.coolhandlabs.coolhand.model.Page;
 import com.coolhandlabs.coolhand.model.SearchHelpArticlesParams;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -57,7 +58,7 @@ public final class HelpCenterDocsService extends BaseService {
 
     /** The help center sections; a section's {@code slug} is the {@code category} filter. */
     public CompletableFuture<List<JsonNode>> listHelpCategoriesAsync() {
-        return getJson(apiEndpoint + "/categories", "Help center").thenApply(body -> Services.items(body, "Help center"));
+        return getJson(apiEndpoint + "/categories", "Help center").thenApply(body -> Json.items(body, "Help center"));
     }
 
     public List<JsonNode> listHelpCategories() {

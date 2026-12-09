@@ -135,8 +135,7 @@ public final class ClientFileService extends BaseService {
     public CompletableFuture<Page<ClientFile>> listClientFilesAsync(ListClientFilesParams params) {
         ListClientFilesParams p = params == null ? ListClientFilesParams.NONE : params;
         Query q = new Query().set("status", p.status()).set("file_type", p.fileType()).set("page", p.page()).set("per", p.per());
-        return listPage(q.appendTo(apiEndpoint), "Client file", p.page(), p.per())
-                .thenApply(page -> new Page<>(page.items().stream().map(ClientFile::fromJson).toList(), page.pagination()));
+        return listPage(q.appendTo(apiEndpoint), "Client file", p.page(), p.per(), ClientFile::fromJson);
     }
 
     public Page<ClientFile> listClientFiles(ListClientFilesParams params) {

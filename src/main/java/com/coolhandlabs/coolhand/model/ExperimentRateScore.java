@@ -20,7 +20,6 @@ import java.util.Set;
  */
 public record ExperimentRateScore(long n, long conversions, Double value, Double delta, Double z, Double confidence,
         Double pWinner, String note, Map<String, JsonNode> additionalProperties) implements ExperimentArmScore {
-    private static final String NOUN = "Experiment score";
     private static final Set<String> FIELDS = Set.of("n", "conversions", "value", "delta", "z", "confidence", "p_winner",
             "note");
 
@@ -29,10 +28,22 @@ public record ExperimentRateScore(long n, long conversions, Double value, Double
     }
 
     public static ExperimentRateScore fromJson(JsonNode node) {
-        Json.requireObject(node, NOUN);
-        return new ExperimentRateScore(Json.integer(node, "n", NOUN), Json.integer(node, "conversions", NOUN),
-                Json.number(node, "value", NOUN), Json.number(node, "delta", NOUN), Json.number(node, "z", NOUN),
-                Json.number(node, "confidence", NOUN), Json.number(node, "p_winner", NOUN), Json.text(node, "note"),
+        return fromJson(node, "Experiment score");
+    }
+
+    /**
+     * Parses a score, naming it in any error.
+     *
+     * @param node the score as the server sent it
+     * @param noun what to call the score in an error message, e.g. {@code "Experiment score cost/champion"}
+     * @return the parsed score
+     * @throws com.coolhandlabs.coolhand.CoolhandException if a declared field is missing or has the wrong type
+     */
+    public static ExperimentRateScore fromJson(JsonNode node, String noun) {
+        Json.requireObject(node, noun);
+        return new ExperimentRateScore(Json.integer(node, "n", noun), Json.integer(node, "conversions", noun),
+                Json.number(node, "value", noun), Json.number(node, "delta", noun), Json.number(node, "z", noun),
+                Json.number(node, "confidence", noun), Json.number(node, "p_winner", noun), Json.text(node, "note"),
                 Json.fieldsExcept(node, FIELDS));
     }
 }

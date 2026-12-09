@@ -44,19 +44,21 @@ Every score (`ExperimentArmScore`) has `n`, `value`, `delta` (against the champi
 | metric | score type | adds |
 |---|---|---|
 | `correctnessPassRate`, `feedback`, `failures` | `ExperimentRateScore` | `conversions` (how many of `n` counted) |
-| `correctnessScore`, `cost`, `latency` | `ExperimentAverageScore` | `mean`, `stddev` (nullable) |
+| `correctnessScore`, `cost`, `latency` (ms) | `ExperimentAverageScore` | `mean`, `stddev` (nullable) |
 
 ## Fields the server adds later
 
 Fields the server returns that this SDK does not declare are kept, as Jackson `JsonNode`s, in
-`additionalProperties()`: on the experiment (`summary().additionalProperties()`), on `result`, on
-each score, and on `metrics` for a metric this SDK does not know. They reach you without an SDK
-update:
+`additionalProperties()`: on the experiment (`summary().additionalProperties()`), on each arm, on
+`result` and its `window`, on each score, on each revision, and on `metrics` for a metric this SDK
+does not know. They reach you without an SDK update:
 
 ```java
 JsonNode assessment = experiment.summary().additionalProperties().get("assessment");
 JsonNode agreement = experiment.result().metrics().orElseThrow().additionalProperties().get("agreement_rate");
 ```
 
-A declared field with the wrong type (a non-numeric score, or a score without `n`) throws
-`CoolhandException` rather than being read as zero.
+A declared field with the wrong type (a non-numeric score or revision `traffic_percent`, a
+non-integer `n`, a score without `n`, or an arm, window, score or revision that is not an object)
+throws `CoolhandException` rather than being read as zero, and fails the whole call. A declared
+string field is read as text instead: a number becomes its digits, an object or array its JSON text.

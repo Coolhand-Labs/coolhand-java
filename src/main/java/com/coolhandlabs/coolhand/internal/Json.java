@@ -17,6 +17,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -73,11 +74,13 @@ public final class Json {
 
     /** Text of a field, or {@code null} when it is absent or JSON null. Numbers become their text. */
     public static String text(JsonNode node, String field) {
+        return optional(node, field).map(value -> value.isValueNode() ? value.asText() : value.toString()).orElse(null);
+    }
+
+    /** A field's value, or empty when it is absent or JSON null. */
+    public static Optional<JsonNode> optional(JsonNode node, String field) {
         JsonNode value = node == null ? null : node.get(field);
-        if (value == null || value.isNull() || value.isMissingNode()) {
-            return null;
-        }
-        return value.isValueNode() ? value.asText() : value.toString();
+        return value == null || value.isNull() || value.isMissingNode() ? Optional.empty() : Optional.of(value);
     }
 
     public static Boolean bool(JsonNode node, String field) {
@@ -91,8 +94,8 @@ public final class Json {
      * @throws CoolhandException if the field holds anything other than a number
      */
     public static Double number(JsonNode node, String field, String noun) {
-        JsonNode value = node.get(field);
-        if (value == null || value.isNull()) {
+        JsonNode value = optional(node, field).orElse(null);
+        if (value == null) {
             return null;
         }
         if (!value.isNumber()) {
@@ -107,9 +110,10 @@ public final class Json {
      * @throws CoolhandException if the field is absent, null or not an integer
      */
     public static long integer(JsonNode node, String field, String noun) {
-        JsonNode value = node.get(field);
-        if (value == null || !value.isIntegralNumber() || !value.canConvertToLong()) {
-            throw new CoolhandException(noun + " response is missing the integer \"" + field + "\"");
+        JsonNode value = optional(node, field).orElseThrow(
+                () -> new CoolhandException(noun + " response is missing the integer \"" + field + "\""));
+        if (!value.isIntegralNumber() || !value.canConvertToLong()) {
+            throw new CoolhandException(noun + " response has a non-integer \"" + field + "\"");
         }
         return value.longValue();
     }
@@ -128,15 +132,28 @@ public final class Json {
      * @throws CoolhandException if the field holds anything other than an array
      */
     public static List<JsonNode> array(JsonNode node, String field, String noun) {
-        JsonNode value = node.get(field);
-        if (value == null || value.isNull()) {
-            return List.of();
-        }
-        if (!value.isArray()) {
+        Optional<JsonNode> value = optional(node, field);
+        if (value.isPresent() && !value.get().isArray()) {
             throw new CoolhandException(noun + " response has a non-array \"" + field + "\"");
         }
-        List<JsonNode> out = new ArrayList<>(value.size());
-        value.forEach(out::add);
+        return value.map(Json::elements).orElse(List.of());
+    }
+
+    /**
+     * The elements of a bare JSON array response.
+     *
+     * @throws CoolhandException if {@code body} is not an array
+     */
+    public static List<JsonNode> items(JsonNode body, String noun) {
+        if (body == null || !body.isArray()) {
+            throw new CoolhandException(noun + " response was not a JSON array");
+        }
+        return elements(body);
+    }
+
+    private static List<JsonNode> elements(JsonNode array) {
+        List<JsonNode> out = new ArrayList<>(array.size());
+        array.forEach(out::add);
         return out;
     }
 

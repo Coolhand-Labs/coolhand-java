@@ -2,6 +2,8 @@ package com.coolhandlabs.coolhand.model;
 
 import com.coolhandlabs.coolhand.internal.Json;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * One arm of an experiment.
@@ -13,15 +15,20 @@ import com.fasterxml.jackson.databind.JsonNode;
  * @param templateId hashid of the template whose traffic is this arm, or {@code null}
  * @param declared for an arm scored on tagged logs, the {@code {"experiment": {"key", "arm"}}} value to
  *     send as {@code declared} on each of its logs; {@code null} otherwise
+ * @param additionalProperties fields the API definition does not declare, as the server sent them
  */
 public record ExperimentArm(String key, String name, String role, String armType, String templateId,
-        JsonNode declared) {
+        JsonNode declared, Map<String, JsonNode> additionalProperties) {
+    private static final Set<String> FIELDS = Set.of("key", "name", "role", "arm_type", "template_id", "declared");
+
+    public ExperimentArm {
+        additionalProperties = OrderedMaps.copy(additionalProperties);
+    }
 
     public static ExperimentArm fromJson(JsonNode node) {
         Json.requireObject(node, "Experiment arm");
-        JsonNode declared = node.get("declared");
         return new ExperimentArm(Json.text(node, "key"), Json.text(node, "name"), Json.text(node, "role"),
                 Json.text(node, "arm_type"), Json.text(node, "template_id"),
-                declared == null || declared.isNull() ? null : declared);
+                Json.optional(node, "declared").orElse(null), Json.fieldsExcept(node, FIELDS));
     }
 }

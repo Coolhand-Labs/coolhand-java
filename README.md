@@ -444,8 +444,17 @@ Behavioural differences:
 - **Request bodies** of captured calls are read in full before sending (so they can be logged and
   sent); coolhand-node streams them.
 - **Read results** are Jackson `JsonNode`s inside typed envelopes (`Page`, `Pagination`,
-  `FeedbackResponse`, `LogResponse`, ...), so new server fields are never lost. Experiments are
-  typed records instead, with new server fields kept in `additionalProperties()`.
+  `FeedbackResponse`, `LogResponse`, ...), so new server fields are never lost. Client files and
+  experiments are typed records instead, with the full record in `ClientFile.raw()` and new
+  experiment fields in `additionalProperties()`.
+- **Experiment shape checks** throw `CoolhandException` and fail the whole call; coolhand-node
+  never fails on response shape. Both `listExperiments` and `getExperiment` reject a body that is
+  not an array (list) or object (get), an experiment or arm that is not an object, and a non-array
+  `arms`. Only `getExperiment` checks the evaluation and revisions: a non-array `revisions`, a
+  `result`, `window`, metric, score or revision that is not an object, a score missing `n` (or a
+  rate score's `conversions`), and a declared numeric field of the wrong type. Declared string
+  fields are read as text rather than rejected: a number becomes its digits, an object or array
+  its JSON text.
 - **Brotli** (`br`) responses are decoded only when `org.brotli:dec` is on the classpath;
   otherwise they are logged as received.
 

@@ -5,7 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Function;
+import java.util.function.BiFunction;
 
 /**
  * Every metric of an evaluation, each a map of arm key to that arm's score. A metric the server sends
@@ -16,7 +16,7 @@ import java.util.function.Function;
  * @param failures failure rate, lower is better
  * @param correctnessScore average correctness score, higher is better
  * @param cost average cost per request, lower is better
- * @param latency average latency, lower is better
+ * @param latency average latency (ms), lower is better
  * @param additionalProperties metrics the API definition does not declare, as the server sent them
  */
 public record ExperimentResultMetrics(Map<String, ExperimentRateScore> correctnessPassRate,
@@ -49,16 +49,14 @@ public record ExperimentResultMetrics(Map<String, ExperimentRateScore> correctne
     }
 
     /** A metric's scores by arm key; empty when the server left the metric out. */
-    private static <S> Map<String, S> byArm(JsonNode node, String metric, Function<JsonNode, S> parse) {
-        JsonNode arms = node.get(metric);
+    private static <S> Map<String, S> byArm(JsonNode node, String metric, BiFunction<JsonNode, String, S> parse) {
         Map<String, S> out = new LinkedHashMap<>();
-        if (arms == null || arms.isNull()) {
-            return out;
-        }
-        Json.requireObject(arms, "Experiment metric \"" + metric + "\"");
-        for (Map.Entry<String, JsonNode> arm : arms.properties()) {
-            out.put(arm.getKey(), parse.apply(arm.getValue()));
-        }
+        Json.optional(node, metric).ifPresent(arms -> {
+            Json.requireObject(arms, "Experiment metric \"" + metric + "\"");
+            for (Map.Entry<String, JsonNode> arm : arms.properties()) {
+                out.put(arm.getKey(), parse.apply(arm.getValue(), "Experiment score " + metric + "/" + arm.getKey()));
+            }
+        });
         return out;
     }
 }

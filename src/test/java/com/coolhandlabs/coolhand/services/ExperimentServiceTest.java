@@ -130,7 +130,7 @@ class ExperimentServiceTest {
         assertEquals(Map.of(), experiment.additionalProperties());
 
         ExperimentArm champion = experiment.arms().get(0);
-        assertEquals(new ExperimentArm("champion", "Sonnet", "champion", "template", "3ld1kyvcz94w", null), champion);
+        assertEquals(new ExperimentArm("champion", "Sonnet", "champion", "template", "3ld1kyvcz94w", null, Map.of()), champion);
         ExperimentArm challenger = experiment.arms().get(1);
         assertEquals("metadata_tag", challenger.armType());
         assertNull(challenger.templateId());
@@ -153,7 +153,7 @@ class ExperimentServiceTest {
         assertEquals(List.of(), detail.revisions());
         ExperimentResult result = detail.result();
         assertTrue(result.isEvaluated());
-        assertEquals(new ExperimentWindow("2026-12-04T14:02:30Z", "2026-12-09T14:02:31Z"), result.window().orElseThrow());
+        assertEquals(new ExperimentWindow("2026-12-04T14:02:30Z", "2026-12-09T14:02:31Z", Map.of()), result.window().orElseThrow());
         assertEquals(Map.of(), result.additionalProperties());
 
         ExperimentResultMetrics metrics = result.metrics().orElseThrow();
@@ -193,8 +193,12 @@ class ExperimentServiceTest {
     void keepsFieldsTheDefinitionDoesNotDeclareAtEveryLevel() {
         ObjectNode body = evaluated();
         body.putObject("assessment").put("opinion", "keep_running");
+        ((ObjectNode) body.get("arms").get(1)).put("traffic_percent", 20);
+        body.putArray("revisions").addObject().put("fingerprint", "3f9a1c2b4d5e").put("status", "running")
+                .put("sent_by", "squishling 0.9");
         ObjectNode result = (ObjectNode) body.get("result");
         result.putArray("checks").addObject().put("name", "sample_ratio").put("ok", true);
+        ((ObjectNode) result.get("window")).put("timezone", "UTC");
         ObjectNode metrics = (ObjectNode) result.get("metrics");
         ((ObjectNode) metrics.get("cost").get("champion")).putArray("interval").add(0.0041).add(0.0043);
         metrics.putObject("agreement_rate").putObject("challenger").put("n", 12).put("value", 0.75);
@@ -203,7 +207,11 @@ class ExperimentServiceTest {
 
         assertEquals(Set.of("assessment"), detail.summary().additionalProperties().keySet());
         assertEquals("keep_running", detail.summary().additionalProperties().get("assessment").path("opinion").asText());
+        assertEquals(Map.of(), detail.summary().arms().get(0).additionalProperties());
+        assertEquals(20, detail.summary().arms().get(1).additionalProperties().get("traffic_percent").intValue());
+        assertEquals("squishling 0.9", detail.revisions().get(0).additionalProperties().get("sent_by").asText());
         assertEquals(result.get("checks"), detail.result().additionalProperties().get("checks"));
+        assertEquals("UTC", detail.result().window().orElseThrow().additionalProperties().get("timezone").asText());
         ExperimentResultMetrics parsed = detail.result().metrics().orElseThrow();
         ArrayNode interval = (ArrayNode) parsed.cost().get("champion").additionalProperties().get("interval");
         assertEquals(0.0041, interval.get(0).doubleValue());
@@ -230,7 +238,7 @@ class ExperimentServiceTest {
         assertNull(detail.summary().arms().get(0).armType());
         assertTrue(detail.result().window().isPresent());
         assertTrue(detail.result().metrics().isEmpty());
-        assertEquals(List.of(new ExperimentRevision("3f9a1c2b4d5e", "paused", 20.0, "2026-12-01T09:14:02Z", null)),
+        assertEquals(List.of(new ExperimentRevision("3f9a1c2b4d5e", "paused", 20.0, "2026-12-01T09:14:02Z", null, Map.of())),
                 detail.revisions());
     }
 
@@ -270,10 +278,129 @@ class ExperimentServiceTest {
         ObjectNode body = evaluated();
         ((ObjectNode) body.at("/result/metrics/feedback/champion")).remove("conversions");
         CoolhandException missing = assertThrows(CoolhandException.class, () -> get(body));
-        assertTrue(missing.getMessage().contains("\"conversions\""));
+        assertEquals("Experiment score feedback/champion response is missing the integer \"conversions\"",
+                missing.getMessage());
+
+        ObjectNode nullN = evaluated();
+        ((ObjectNode) nullN.at("/result/metrics/feedback/champion")).putNull("n");
+        CoolhandException nullInteger = assertThrows(CoolhandException.class, () -> get(nullN));
+        assertEquals("Experiment score feedback/champion response is missing the integer \"n\"", nullInteger.getMessage());
 
         ObjectNode wrongType = evaluated();
         ((ObjectNode) wrongType.at("/result/metrics/cost/champion")).put("mean", "cheap");
-        assertThrows(CoolhandException.class, () -> get(wrongType));
+        CoolhandException nonNumeric = assertThrows(CoolhandException.class, () -> get(wrongType));
+        assertEquals("Experiment score cost/champion response has a non-numeric \"mean\"", nonNumeric.getMessage());
+    }
+
+    @Test
+    void rejectsANonIntegerN() {
+        ObjectNode body = evaluated();
+        ((ObjectNode) body.at("/result/metrics/cost/champion")).put("n", 394.5);
+        CoolhandException e = assertThrows(CoolhandException.class, () -> get(body));
+        assertEquals("Experiment score cost/champion response has a non-integer \"n\"", e.getMessage());
+    }
+
+    @Test
+    void rejectsAListBodyThatIsNotAnArray() {
+        api.on("/api/v2/experiments", FakeServer.json(200, "{\"experiments\":[]}"));
+        CoolhandException e = assertThrows(CoolhandException.class, () -> service().listExperiments(null));
+        assertEquals("Experiment response was not a JSON array", e.getMessage());
+    }
+
+    @Test
+    void rejectsAListElementThatIsNotAnObject() {
+        api.on("/api/v2/experiments", FakeServer.json(200, "[\"yepkmpms9kgv\"]"));
+        CoolhandException e = assertThrows(CoolhandException.class, () -> service().listExperiments(null));
+        assertEquals("Experiment response was not a JSON object", e.getMessage());
+    }
+
+    @Test
+    void rejectsArmsOrRevisionsThatAreNotArrays() {
+        ObjectNode arms = evaluated();
+        arms.putObject("arms");
+        assertEquals("Experiment response has a non-array \"arms\"",
+                assertThrows(CoolhandException.class, () -> get(arms)).getMessage());
+
+        ObjectNode revisions = evaluated();
+        revisions.put("revisions", "none");
+        assertEquals("Experiment response has a non-array \"revisions\"",
+                assertThrows(CoolhandException.class, () -> get(revisions)).getMessage());
+    }
+
+    @Test
+    void rejectsAKnownMetricThatIsNotAnObject() {
+        ObjectNode body = evaluated();
+        ((ObjectNode) body.at("/result/metrics")).putArray("cost");
+        assertEquals("Experiment metric \"cost\" response was not a JSON object",
+                assertThrows(CoolhandException.class, () -> get(body)).getMessage());
+    }
+
+    @Test
+    void rejectsAResultThatIsNotAnObject() {
+        ObjectNode body = evaluated();
+        body.putArray("result");
+        assertEquals("Experiment result response was not a JSON object",
+                assertThrows(CoolhandException.class, () -> get(body)).getMessage());
+    }
+
+    @Test
+    void aNullOrMissingResultMeansNotEvaluatedYet() {
+        ObjectNode nullResult = evaluated();
+        nullResult.putNull("result");
+        assertEquals(ExperimentResult.NOT_EVALUATED, get(nullResult).result());
+
+        ObjectNode missing = evaluated();
+        missing.remove("result");
+        assertEquals(ExperimentResult.NOT_EVALUATED, get(missing).result());
+    }
+
+    @Test
+    void rejectsNestedValuesThatAreNotObjects() {
+        ObjectNode score = evaluated();
+        ((ObjectNode) score.at("/result/metrics/cost")).put("champion", 5);
+        assertEquals("Experiment score cost/champion response was not a JSON object",
+                assertThrows(CoolhandException.class, () -> get(score)).getMessage());
+
+        ObjectNode arm = evaluated();
+        ((ArrayNode) arm.get("arms")).set(0, "champion");
+        assertEquals("Experiment arm response was not a JSON object",
+                assertThrows(CoolhandException.class, () -> get(arm)).getMessage());
+
+        ObjectNode window = evaluated();
+        ((ObjectNode) window.get("result")).put("window", "last 5 days");
+        assertEquals("Experiment window response was not a JSON object",
+                assertThrows(CoolhandException.class, () -> get(window)).getMessage());
+
+        ObjectNode revision = evaluated();
+        revision.putArray("revisions").add("3f9a1c2b4d5e");
+        assertEquals("Experiment revision response was not a JSON object",
+                assertThrows(CoolhandException.class, () -> get(revision)).getMessage());
+    }
+
+    @Test
+    void rejectsANonNumericRevisionTrafficPercent() {
+        ObjectNode body = evaluated();
+        body.putArray("revisions").addObject().put("fingerprint", "3f9a1c2b4d5e").put("traffic_percent", "twenty");
+        assertEquals("Experiment revision response has a non-numeric \"traffic_percent\"",
+                assertThrows(CoolhandException.class, () -> get(body)).getMessage());
+    }
+
+    @Test
+    void absentArmsAndRevisionsAreEmpty() {
+        ObjectNode body = evaluated();
+        body.remove(List.of("arms", "revisions"));
+        ExperimentDetail detail = get(body);
+        assertEquals(List.of(), detail.summary().arms());
+        assertEquals(List.of(), detail.revisions());
+    }
+
+    @Test
+    void readsADeclaredStringFieldGivenANumberOrAnObjectAsItsJsonText() {
+        ObjectNode body = evaluated();
+        body.put("workload_id", 42);
+        body.putObject("verdict").put("winner", "challenger");
+        ExperimentSummary summary = get(body).summary();
+        assertEquals("42", summary.workloadId());
+        assertEquals("{\"winner\":\"challenger\"}", summary.verdict());
     }
 }

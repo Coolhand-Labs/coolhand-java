@@ -31,12 +31,7 @@ public record ExperimentResult(Optional<ExperimentWindow> window, Optional<Exper
 
     public static ExperimentResult fromJson(JsonNode node) {
         Json.requireObject(node, "Experiment result");
-        return new ExperimentResult(present(node, "window").map(ExperimentWindow::fromJson),
-                present(node, "metrics").map(ExperimentResultMetrics::fromJson), Json.fieldsExcept(node, FIELDS));
-    }
-
-    private static Optional<JsonNode> present(JsonNode node, String field) {
-        JsonNode value = node.get(field);
-        return value == null || value.isNull() ? Optional.empty() : Optional.of(value);
+        return new ExperimentResult(Json.optional(node, "window").map(ExperimentWindow::fromJson),
+                Json.optional(node, "metrics").map(ExperimentResultMetrics::fromJson), Json.fieldsExcept(node, FIELDS));
     }
 }
