@@ -24,9 +24,11 @@ public final class CaptureSession {
     final DeclaredContext declared;
     final String protocol;
     private final CappedBuffer requestBuffer;
+    private final long startNanos;
 
     CaptureSession(RequestMonitor monitor, long id, String method, String url, Map<String, List<String>> headers,
             MatchedPattern matched, DeclaredContext declared) {
+        this.startNanos = System.nanoTime();
         this.monitor = monitor;
         this.id = id;
         this.timestamp = JsText.isoTimestamp(Instant.now());
@@ -63,6 +65,11 @@ public final class CaptureSession {
 
     public void requestBody(byte[] bytes) {
         requestBody(bytes, 0, bytes.length);
+    }
+
+    /** Milliseconds from the start of this session to {@code endNanos} (a {@link System#nanoTime()} reading). */
+    long elapsedMillis(long endNanos) {
+        return Math.max(0L, (endNanos - startNanos + 500_000L) / 1_000_000L);
     }
 
     String requestText() {

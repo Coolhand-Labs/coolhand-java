@@ -164,6 +164,19 @@ public final class FakeServer implements AutoCloseable {
 
     // ------------------------------------------------------------------ responders
 
+    /** Waits {@code delay} before answering with {@code responder}, as a slow provider would. */
+    public static Responder delayed(Duration delay, Responder responder) {
+        return (req, ex) -> {
+            try {
+                Thread.sleep(delay.toMillis());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            responder.respond(req, ex);
+        };
+    }
+
     public static Responder json(int status, String body) {
         return json(status, body, Map.of());
     }

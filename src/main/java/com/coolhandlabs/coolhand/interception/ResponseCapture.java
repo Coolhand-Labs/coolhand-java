@@ -117,15 +117,16 @@ public final class ResponseCapture {
         if (timer != null) {
             timer.cancel(false);
         }
+        long durationMs = session.elapsedMillis(System.nanoTime());
         session.monitor.finalizeStarted();
         try {
-            Background.executor().execute(() -> submit(incomplete));
+            Background.executor().execute(() -> submit(incomplete, durationMs));
         } catch (RuntimeException e) {
-            submit(incomplete);
+            submit(incomplete, durationMs);
         }
     }
 
-    private void submit(boolean incomplete) {
+    private void submit(boolean incomplete, long durationMs) {
         RequestMonitor monitor = session.monitor;
         try {
             PatternMatchingService patterns = monitor.patterns();
@@ -138,7 +139,7 @@ public final class ResponseCapture {
             CallData callData = new CallData(session.id, session.timestamp, session.method, session.sanitizedUrl,
                     session.sanitizedHeaders, requestBody, responseBody,
                     patterns.sanitizeHeaders(headers, session.matched.pattern()), statusCode, session.protocol,
-                    incomplete ? Boolean.TRUE : null);
+                    incomplete ? Boolean.TRUE : null, durationMs);
             monitor.submit(callData, session.matched, session.declared);
         } catch (RuntimeException e) {
             monitor.log().info("⚠️ Could not complete call #" + session.id + ": " + e.getMessage());

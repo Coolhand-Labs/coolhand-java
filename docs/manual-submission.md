@@ -29,6 +29,9 @@ Optional<LogResponse> withSource = coolhand.logRequest(call, "my-importer-1.2.0"
   the same rules as the integrations).
 - Never throws for API or network failures: the result is empty then, and in dry-run mode.
   `logRequestAsync` returns a `CompletableFuture`.
+- `durationMs(long)` sets `duration_ms`, the milliseconds the call took (measure with
+  `System.nanoTime()`); it is omitted when you don't set it, and Coolhand then records no latency
+  for providers that don't report their own.
 - `streamIncomplete(true)` marks a response that was cut off; it is sent only when true.
 
 The returned `LogResponse` carries the server's `id`, `llmProviderUniqueId` and any `warnings`.

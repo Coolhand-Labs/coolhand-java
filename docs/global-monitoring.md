@@ -48,6 +48,12 @@ Everything else passes straight through: the integration calls the underlying cl
 - **Response**: the body is copied as the host reads it; the host's data is never altered or
   delayed. When the body ends the call is logged in the background (decompressing, parsing and
   redacting off the host's thread).
+- **Duration**: `raw_request.duration_ms` is the wall-clock time, measured with `System.nanoTime()`,
+  from when the request was seen to when its body ended (for a stream, the end of the stream), so
+  Coolhand can record latency for providers that don't report their own. An HTTP error response
+  (4xx/5xx) carries its real elapsed time. A call logged because the host abandoned it, or because
+  the idle timeout fired, carries the time until that happened. A custom integration gets it for free
+  from `CaptureSession`/`ResponseCapture`.
 - **Streaming** (server-sent events, NDJSON, AWS event streams): logged once the host has read to
   the end. If the host closes the stream early, or the connection fails, the call is logged with
   what was read and `"stream_incomplete": true`; Coolhand then nulls latency (and tokens, unless the

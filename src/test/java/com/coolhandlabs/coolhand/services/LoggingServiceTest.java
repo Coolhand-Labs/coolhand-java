@@ -76,6 +76,31 @@ class LoggingServiceTest {
     }
 
     @Test
+    void sendsDurationMsOnlyWhenMeasured() {
+        CallData timed = CallData.builder().url("https://api.test.com/v1/test").durationMs(1234).build();
+        service(false).logRequestToApi(timed, null, CollectionMethod.MANUAL, null, null, null).join();
+        JsonNode sent = api.take().json().at("/llm_request_log/raw_request/duration_ms");
+        assertTrue(sent.isIntegralNumber());
+        assertEquals(1234, sent.longValue());
+
+        service(false).logRequestToApi(call(false), null, CollectionMethod.MANUAL, null, null, null).join();
+        assertTrue(api.take().json().at("/llm_request_log/raw_request/duration_ms").isMissingNode());
+    }
+
+    @Test
+    void theElevenArgumentConstructorStillWorksAndSendsNoDuration() {
+        CallData legacy = new CallData(1, "2026-01-01T00:00:00.000Z", "POST", "https://api.test.com/v1/test", Map.of(),
+                null, null, null, 200, "https", null);
+        assertNull(legacy.durationMs());
+        assertNull(legacy.streamIncomplete());
+    }
+
+    @Test
+    void aNegativeDurationIsRejected() {
+        assertThrows(IllegalArgumentException.class, () -> CallData.builder().durationMs(-1));
+    }
+
+    @Test
     void anExplicitCollectorOverridesAndMetadataAndDeclaredAreSiblings() {
         DeclaredContext declared = DeclaredContext.builder().reporter("r").workload(DeclaredWorkload.ofKey("w")).build();
         service(false).logRequestToApi(call(false), null, CollectionMethod.MANUAL, "coolhand-cli-1.0.0",
