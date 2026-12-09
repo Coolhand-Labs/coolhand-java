@@ -281,7 +281,8 @@ backend your application routes the platform logger to (java.util.logging, SLF4J
 For each captured call: method, URL (credential query parameters and `user:pass@` redacted),
 request headers and response headers (credentials redacted), request body and response body
 (parsed as JSON where possible, credentials redacted, capped at 50 MiB, compressed bodies
-decoded), status code, and `stream_incomplete: true` when the host stopped reading before the end.
+decoded), status code, `duration_ms` (wall-clock milliseconds from request start to the end of the
+response, or of the stream), and `stream_incomplete: true` when the host stopped reading before the end.
 The exact payload, `POST /api/v2/llm_request_logs`:
 
 ```json
@@ -297,7 +298,8 @@ The exact payload, `POST /api/v2/llm_request_logs`:
       "response_body": { "id": "msg_01...", "content": [ ... ], "usage": { ... } },
       "response_headers": { "content-type": "application/json", "request-id": "req_..." },
       "status_code": 200,
-      "protocol": "https"
+      "protocol": "https",
+      "duration_ms": 1840
     },
     "collector": "coolhand-java-0.1.0-global-monitoring",
     "declared": { "reporter": "support-app", "workload": { "key": "support/triage", "name": "...", "description": "..." },
@@ -427,6 +429,8 @@ Behavioural differences:
   `enqueue`.
 - **Collector**: calls captured by the integrations use `coolhand-java-<version>-global-monitoring`
   (coolhand-node's instance-based monitor reports `manual` for them).
+- **`duration_ms`**: Java reports the call's wall-clock latency in `raw_request` (monotonic clock,
+  request start to the end of the response or stream); coolhand-node does not send it yet.
 - **`protocol`** is the URL scheme (`https`/`http`); coolhand-node also reports `fetch`.
 - **Early close of a non-streamed body**: Java JSON parsers stop at the end of the value without
   reading to end of input, so when the host closes a non-streamed body early the capture reads the

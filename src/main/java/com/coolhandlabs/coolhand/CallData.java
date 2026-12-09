@@ -27,10 +27,13 @@ import com.coolhandlabs.coolhand.internal.JsText;
  * @param protocol {@code "https"} or {@code "http"} for intercepted calls
  * @param streamIncomplete {@code true} when the response was abandoned before it ended and
  *     {@code responseBody} holds what was read so far; {@code null} (omitted) otherwise
+ * @param durationMs wall-clock milliseconds from the start of the request to the end of the response
+ *     (for a stream, to the end of the stream), sent as {@code duration_ms} so Coolhand can record
+ *     latency; {@code null} (omitted) when not measured
  */
 @JsonInclude(JsonInclude.Include.ALWAYS)
 @JsonPropertyOrder({"id", "timestamp", "method", "url", "headers", "request_body", "response_body",
-        "response_headers", "status_code", "protocol", "stream_incomplete"})
+        "response_headers", "status_code", "protocol", "stream_incomplete", "duration_ms"})
 public record CallData(
         @JsonProperty("id") long id,
         @JsonProperty("timestamp") String timestamp,
@@ -42,13 +45,25 @@ public record CallData(
         @JsonProperty("response_headers") Map<String, Object> responseHeaders,
         @JsonProperty("status_code") Integer statusCode,
         @JsonProperty("protocol") String protocol,
-        @JsonProperty("stream_incomplete") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean streamIncomplete) {
+        @JsonProperty("stream_incomplete") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean streamIncomplete,
+        @JsonProperty("duration_ms") @JsonInclude(JsonInclude.Include.NON_NULL) Long durationMs) {
+
+    /** The record as it was before {@code durationMs} was added: no duration is sent. */
+    public CallData(long id, String timestamp, String method, String url, Map<String, Object> headers,
+            Object requestBody, Object responseBody, Map<String, Object> responseHeaders, Integer statusCode,
+            String protocol, Boolean streamIncomplete) {
+        this(id, timestamp, method, url, headers, requestBody, responseBody, responseHeaders, statusCode, protocol,
+                streamIncomplete, null);
+    }
 
     public CallData {
         headers = headers == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(headers));
         responseHeaders = responseHeaders == null ? null : Collections.unmodifiableMap(new LinkedHashMap<>(responseHeaders));
         // Only a strict true is ever sent.
         streamIncomplete = Boolean.TRUE.equals(streamIncomplete) ? Boolean.TRUE : null;
+        if (durationMs != null && durationMs < 0) {
+            throw new IllegalArgumentException("durationMs must not be negative: " + durationMs);
+        }
     }
 
     public static Builder builder() {
@@ -68,6 +83,7 @@ public record CallData(
         private Integer statusCode;
         private String protocol = "https";
         private Boolean streamIncomplete;
+        private Long durationMs;
 
         private Builder() {}
 
@@ -88,9 +104,20 @@ public record CallData(
         public Builder protocol(String protocol) { this.protocol = protocol; return this; }
         public Builder streamIncomplete(boolean incomplete) { this.streamIncomplete = incomplete; return this; }
 
+        /**
+         * Wall-clock milliseconds the call took, sent as {@code duration_ms}. Measure it with a
+         * monotonic clock ({@link System#nanoTime()}), not by subtracting timestamps.
+         *
+         * A negative value makes {@link #build()} throw {@link IllegalArgumentException}.
+         */
+        public Builder durationMs(long durationMs) {
+            this.durationMs = durationMs;
+            return this;
+        }
+
         public CallData build() {
             return new CallData(id, timestamp, method, url, headers, requestBody, responseBody, responseHeaders,
-                    statusCode, protocol, streamIncomplete);
+                    statusCode, protocol, streamIncomplete, durationMs);
         }
     }
 }

@@ -57,7 +57,7 @@ public final class TestSupport {
         }
     }
 
-    /** The posted log with its timestamp checked and replaced by a placeholder. */
+    /** The posted log with its timestamp checked and replaced by a placeholder, and its duration checked and removed. */
     public static ObjectNode normalizedLog(JsonNode posted) {
         ObjectNode copy = posted.deepCopy();
         ObjectNode raw = (ObjectNode) copy.path("llm_request_log").path("raw_request");
@@ -66,6 +66,11 @@ public final class TestSupport {
             throw new AssertionError("timestamp not ISO-8601 with millis: " + ts);
         }
         raw.put("timestamp", "<timestamp>");
+        JsonNode duration = raw.get("duration_ms");
+        if (duration == null || !duration.isIntegralNumber() || duration.longValue() < 0) {
+            throw new AssertionError("duration_ms not a non-negative integer: " + duration);
+        }
+        raw.remove("duration_ms");
         JsonNode responseHeaders = raw.get("response_headers");
         if (responseHeaders instanceof ObjectNode rh && rh.has("date")) {
             rh.put("date", "<date>");
