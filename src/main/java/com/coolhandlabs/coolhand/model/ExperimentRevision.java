@@ -16,9 +16,8 @@ public record ExperimentRevision(String fingerprint, String status, Double traff
         String endedAt) {
 
     public static ExperimentRevision fromJson(JsonNode node) {
-        JsonNode traffic = node.get("traffic_percent");
         return new ExperimentRevision(Json.text(node, "fingerprint"), Json.text(node, "status"),
-                traffic != null && traffic.isNumber() ? traffic.doubleValue() : null,
+                Json.number(node, "traffic_percent"),
                 Json.text(node, "registered_at"), Json.text(node, "ended_at"));
     }
 }

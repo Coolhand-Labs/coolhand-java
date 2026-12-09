@@ -33,8 +33,8 @@ coolhand.updateExperiment(experiment.id(), UpdateExperimentParams.builder().stat
 
 | Method | Endpoint | Notes |
 |---|---|---|
-| `listExperiments(params)` | `GET /api/v2/experiments` | Filters: `status`, `origin`, `kind`, `workloadId`, `page`, `per` (max 100). Pagination is read from the `X-*` headers. List items have no `result` or `revisions`. |
-| `getExperiment(id)` | `GET /api/v2/experiments/{id}` | Adds `result` (the last evaluation) and `revisions`. |
+| `listExperiments(params)` | `GET /api/v2/experiments` | Filters: `status`, `origin`, `kind`, `workloadId`, `q` (case-insensitive substring of the key or name; blank is ignored), `page`, `per` (max 100). Pagination is read from the `X-*` headers. List items have no `result`, `revisions` or per-arm `live`. |
+| `getExperiment(id)` | `GET /api/v2/experiments/{id}` | Adds `result` (the last evaluation), `revisions` and each arm's `live` traffic. |
 | `getExperimentByKey(key)` | `GET /api/v2/experiments/by_key/{key}` | Each `/`-separated part of the key is URL-encoded on its own (`a#b/c` → `a%23b/c`). A key with an empty, `.` or `..` part (`a/`, `a//b`, `a/../b`) can't be put in that path, so it throws `IllegalArgumentException` before sending; read it by id. |
 | `registerExperiment(params)` | `POST /api/v2/experiments` | 2-10 arms, exactly one champion. Only the fields you set are sent. |
 | `updateExperiment(id, params)` | `PATCH /api/v2/experiments/{id}` | `name`, `hypothesis`, `primaryMetric`, `evaluateAt`, or `status` `concluded`/`cancelled`. An ended test can't be reopened. Params that set no field throw `IllegalArgumentException` before sending, dry run included. |
@@ -52,6 +52,32 @@ failures throw `CoolhandException`. `registerExperiment` and `updateExperiment` 
 
 An arm registered without a template is scored on tagged logs: its `declared()` (from the
 response) is the `DeclaredExperiment` to declare on its calls; see below.
+
+### Live traffic per arm
+
+On the detail view (`getExperiment`, `getExperimentByKey` with the private key, and what
+`registerExperiment` and `updateExperiment` return) every arm has `live()`: its traffic so far,
+counted from its logs the way the next score will count them. The list does not carry it, so
+`live()` is `null` there.
+
+```java
+for (ExperimentArm arm : coolhand.getExperiment(id).arms()) {
+    ExperimentArmLive live = arm.live();
+    System.out.println(arm.key() + " " + live.calls() + " " + live.failures() + " "
+            + live.cost().mean() + " " + live.latencyMs().mean() + " " + live.latencyMs().coverage());
+}
+```
+
+`ExperimentArmLive` has `asOf` (when it was computed), `exposures` (what Squishling reported for the
+arm: `null` unless the experiment comes from Squishling, `0` for registered but none received yet),
+`firstExposureAt` and `latestExposureAt` (both nullable), `calls`, `failures`, and `cost` and
+`latencyMs`, each an `ExperimentLiveStat` of `n`, `total`, `mean` and `coverage`. `n` counts
+successful calls with a price or a latency; `total` and `mean` are `null` when there are none;
+`coverage` is the share (0 to 1) of the arm's successful calls that carry the value, `null` when
+there are no successful calls. A low `coverage` means the value is not being captured on every call.
+`raw()` on `ExperimentArmLive` and `ExperimentLiveStat` holds the whole object, including any field
+the server adds later. To list the logs behind an arm, pass its `declared()` key and arm to
+`searchLogs` as `experimentKey` and `experimentArm`.
 
 ## The experiment service (ingest key)
 

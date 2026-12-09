@@ -143,6 +143,8 @@ public final class LoggingService extends BaseService {
                 .set("source_api_result", p.sourceApiResult())
                 .set("source_application", p.sourceApplication())
                 .set("project_path", p.projectPath())
+                .set("experiment_key", p.experimentKey())
+                .set("experiment_arm", p.experimentArm())
                 .set("unmatched_only", p.unmatchedOnly())
                 .set("days_back", p.daysBack())
                 .set("since", toTimestampParam(p.since()))

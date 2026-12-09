@@ -23,6 +23,7 @@ Page<JsonNode> page = coolhand.searchLogs(SearchLogsParams.builder()
 | `systemPromptContains`, `userPromptContains` | `system_prompt_contains`, `user_prompt_contains` |
 | `model`, `sourceApi`, `sourceApiResult`, `sourceApplication` | `model`, `source_api`, `source_api_result`, `source_application` |
 | `projectPath` | `project_path` (the `metadata.project_path` of manual submissions) |
+| `experimentKey`, `experimentArm` | `experiment_key`, `experiment_arm` (`metadata.coolhand_declared.experiment_key` and `.arm`): only logs tagged into that A/B test or arm. `experimentArm` without `experimentKey` matches that arm in every experiment |
 | `unmatchedOnly` | `unmatched_only` |
 | `daysBack`, `since`, `until` | `days_back`, `since`, `until` (`Instant`s as `2026-10-01T00:00:00.000Z`) |
 | `minCost`, `order` | `min_cost`, `order` (`cost_desc`); priceable logs only |

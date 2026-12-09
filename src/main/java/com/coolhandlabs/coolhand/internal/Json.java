@@ -73,6 +73,18 @@ public final class Json {
         return value.isValueNode() ? value.asText() : value.toString();
     }
 
+    /** A numeric field as a double, or {@code null} when it is absent, JSON null or not a number. */
+    public static Double number(JsonNode node, String field) {
+        JsonNode value = node == null ? null : node.get(field);
+        return value == null || !value.isNumber() ? null : value.doubleValue();
+    }
+
+    /** A numeric field as a long, or {@code null} when it is absent, JSON null or not a number. */
+    public static Long integer(JsonNode node, String field) {
+        JsonNode value = node == null ? null : node.get(field);
+        return value == null || !value.isNumber() ? null : value.longValue();
+    }
+
     public static Boolean bool(JsonNode node, String field) {
         JsonNode value = node == null ? null : node.get(field);
         return value == null || !value.isBoolean() ? null : value.booleanValue();

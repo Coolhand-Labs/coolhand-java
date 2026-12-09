@@ -26,11 +26,15 @@ import java.time.Instant;
  * @param page 1-based page
  * @param per page size (server default 25, max 100)
  * @param includeTotal ask for exact totals (a COUNT on the server)
+ * @param experimentKey only logs tagged into this A/B test ({@code metadata.coolhand_declared.experiment_key})
+ * @param experimentArm only logs tagged into this experiment arm ({@code metadata.coolhand_declared.arm});
+ *     without {@code experimentKey} it matches that arm in every experiment
  */
 public record SearchLogsParams(String templateId, String workloadId, String systemPromptContains,
         String userPromptContains, String model, String sourceApi, String sourceApiResult, String sourceApplication,
         String projectPath, Boolean unmatchedOnly, Integer daysBack, Object since, Object until, Number minCost,
-        String order, Boolean includePrompts, String sort, Integer page, Integer per, Boolean includeTotal) {
+        String order, Boolean includePrompts, String sort, Integer page, Integer per, Boolean includeTotal,
+        String experimentKey, String experimentArm) {
 
     public static final SearchLogsParams NONE = builder().build();
 
@@ -54,6 +58,8 @@ public record SearchLogsParams(String templateId, String workloadId, String syst
         private String sourceApiResult;
         private String sourceApplication;
         private String projectPath;
+        private String experimentKey;
+        private String experimentArm;
         private Boolean unmatchedOnly;
         private Integer daysBack;
         private Object since;
@@ -77,6 +83,8 @@ public record SearchLogsParams(String templateId, String workloadId, String syst
         public Builder sourceApiResult(String v) { this.sourceApiResult = v; return this; }
         public Builder sourceApplication(String v) { this.sourceApplication = v; return this; }
         public Builder projectPath(String v) { this.projectPath = v; return this; }
+        public Builder experimentKey(String v) { this.experimentKey = v; return this; }
+        public Builder experimentArm(String v) { this.experimentArm = v; return this; }
         public Builder unmatchedOnly(boolean v) { this.unmatchedOnly = v; return this; }
         public Builder daysBack(int v) { this.daysBack = v; return this; }
         public Builder since(Instant v) { this.since = v; return this; }
@@ -94,7 +102,7 @@ public record SearchLogsParams(String templateId, String workloadId, String syst
         public SearchLogsParams build() {
             return new SearchLogsParams(templateId, workloadId, systemPromptContains, userPromptContains, model,
                     sourceApi, sourceApiResult, sourceApplication, projectPath, unmatchedOnly, daysBack, since, until,
-                    minCost, order, includePrompts, sort, page, per, includeTotal);
+                    minCost, order, includePrompts, sort, page, per, includeTotal, experimentKey, experimentArm);
         }
     }
 }
