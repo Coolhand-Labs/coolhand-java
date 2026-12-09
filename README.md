@@ -175,6 +175,16 @@ JsonNode step = coolhand.getStepTemplate(42);
 
 See [docs/step-templates.md](docs/step-templates.md).
 
+## Comparing a Squishling Apprentice
+
+```java
+ApprenticeComparison comparison = coolhand.getApprenticeComparison(
+        ApprenticeComparisonParams.builder().workloadId("wkl_123").build());
+ApprenticeComparison.Verdict verdict = comparison.summary().comparison().verdict();
+```
+
+See [docs/apprentice-comparison.md](docs/apprentice-comparison.md).
+
 ## Reading Workloads and Cost Metrics
 
 ```java
@@ -458,6 +468,7 @@ logs or exception messages, and requests to Coolhand never follow redirects. See
 - [Log search](docs/log-search.md), [template search](docs/template-search.md),
   [step templates](docs/step-templates.md), [workloads](docs/workload-search.md),
   [referenced files](docs/llm-reference-search.md)
+- [Apprentice comparison](docs/apprentice-comparison.md)
 - [Client files](docs/client-file-upload.md)
 - [Help center](docs/help-center.md)
 
