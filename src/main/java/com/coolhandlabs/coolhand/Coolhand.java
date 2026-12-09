@@ -4,6 +4,8 @@ import com.coolhandlabs.coolhand.interception.RequestMonitor;
 import com.coolhandlabs.coolhand.internal.DeclaredContexts;
 import com.coolhandlabs.coolhand.internal.Log;
 import com.coolhandlabs.coolhand.internal.UrlFilters;
+import com.coolhandlabs.coolhand.model.ApprenticeComparison;
+import com.coolhandlabs.coolhand.model.ApprenticeComparisonParams;
 import com.coolhandlabs.coolhand.model.ClientFile;
 import com.coolhandlabs.coolhand.model.ClientFileUpload;
 import com.coolhandlabs.coolhand.model.BulkLinkFeedbackResult;
@@ -24,6 +26,7 @@ import com.coolhandlabs.coolhand.model.SearchWorkloadsParams;
 import com.coolhandlabs.coolhand.model.UpsertResult;
 import com.coolhandlabs.coolhand.model.UpsertTemplateParams;
 import com.coolhandlabs.coolhand.model.UpsertWorkloadParams;
+import com.coolhandlabs.coolhand.services.ApprenticeComparisonService;
 import com.coolhandlabs.coolhand.services.BaseService;
 import com.coolhandlabs.coolhand.services.ClientFileService;
 import com.coolhandlabs.coolhand.services.FeedbackService;
@@ -78,6 +81,7 @@ public final class Coolhand implements AutoCloseable {
     private final FeedbackService feedbackService;
     private final TemplateService templateService;
     private final StepTemplateService stepTemplateService;
+    private final ApprenticeComparisonService apprenticeComparisonService;
     private final WorkloadService workloadService;
     private final ClientFileService clientFileService;
     private final LlmReferenceService llmReferenceService;
@@ -106,6 +110,7 @@ public final class Coolhand implements AutoCloseable {
         this.feedbackService = new FeedbackService(config);
         this.templateService = new TemplateService(config);
         this.stepTemplateService = new StepTemplateService(config);
+        this.apprenticeComparisonService = new ApprenticeComparisonService(config);
         this.workloadService = new WorkloadService(config);
         this.clientFileService = new ClientFileService(config);
         this.llmReferenceService = new LlmReferenceService(config);
@@ -390,6 +395,16 @@ public final class Coolhand implements AutoCloseable {
         return stepTemplateService.getStepTemplate(id, includeMetrics);
     }
 
+    /** A Squishling apprentice compared with its Ruby champion over the last 30 days (private API key). */
+    public ApprenticeComparison getApprenticeComparison() {
+        return apprenticeComparisonService.getApprenticeComparison(null);
+    }
+
+    /** A Squishling apprentice compared with its Ruby champion (private API key); see {@code docs/apprentice-comparison.md}. */
+    public ApprenticeComparison getApprenticeComparison(ApprenticeComparisonParams params) {
+        return apprenticeComparisonService.getApprenticeComparison(params);
+    }
+
     public Page<JsonNode> searchWorkloads(SearchWorkloadsParams params) {
         return workloadService.searchWorkloads(params);
     }
@@ -532,6 +547,7 @@ public final class Coolhand implements AutoCloseable {
     public FeedbackService feedbackService() { return feedbackService; }
     public TemplateService templateService() { return templateService; }
     public StepTemplateService stepTemplateService() { return stepTemplateService; }
+    public ApprenticeComparisonService apprenticeComparisonService() { return apprenticeComparisonService; }
     public WorkloadService workloadService() { return workloadService; }
     public ClientFileService clientFileService() { return clientFileService; }
     public LlmReferenceService llmReferenceService() { return llmReferenceService; }
