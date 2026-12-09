@@ -187,4 +187,19 @@ class LoggingServiceTest {
         assertTrue(page.items().get(0).get("cost").isNull());
         assertEquals(new com.coolhandlabs.coolhand.Pagination(2, 2, 5, 3, true, true), page.pagination());
     }
+
+    @Test
+    void searchLogsSendsTheExperimentFiltersAloneAndTogether() {
+        api.on("/api/v2/llm_request_logs", FakeServer.json(200, "[]"));
+        service(false).searchLogs(SearchLogsParams.builder().experimentKey("TicketTriage#call/haiku_is_enough")
+                .experimentArm("challenger").model("gpt-4o").build());
+        assertEquals("/api/v2/llm_request_logs?model=gpt-4o&experiment_key=TicketTriage%23call%2Fhaiku_is_enough"
+                + "&experiment_arm=challenger", api.take().target());
+
+        service(false).searchLogs(SearchLogsParams.builder().experimentArm("challenger").build());
+        assertEquals("/api/v2/llm_request_logs?experiment_arm=challenger", api.take().target());
+
+        service(false).searchLogs(null);
+        assertEquals("/api/v2/llm_request_logs", api.take().target());
+    }
 }

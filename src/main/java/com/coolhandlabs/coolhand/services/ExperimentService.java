@@ -55,7 +55,7 @@ public final class ExperimentService extends BaseService {
     /**
      * The client's experiments, newest first, detected and registered alike. Pagination is read from
      * the {@code X-Page}/{@code X-Per-Page}/{@code X-Total-Count}/{@code X-Total-Pages} headers.
-     * List items carry no {@code result} or {@code revisions}; read one with {@link #getExperiment}.
+     * List items carry no {@code result}, {@code revisions} or per-arm {@code live}; read one with {@link #getExperiment}.
      */
     public CompletableFuture<Page<Experiment>> listExperimentsAsync(ListExperimentsParams params) {
         ListExperimentsParams p = params == null ? ListExperimentsParams.NONE : params;
@@ -64,6 +64,7 @@ public final class ExperimentService extends BaseService {
                 .set("origin", p.origin())
                 .set("kind", p.kind())
                 .set("workload_id", p.workloadId())
+                .set("q", p.q())
                 .set("page", p.page())
                 .set("per", p.per());
         return listPage(q.appendTo(apiEndpoint), "Experiment", p.page(), p.per())

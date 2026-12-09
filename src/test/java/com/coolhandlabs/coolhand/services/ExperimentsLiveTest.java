@@ -15,12 +15,16 @@ import com.coolhandlabs.coolhand.DeclaredContext;
 import com.coolhandlabs.coolhand.DeclaredExperiment;
 import com.coolhandlabs.coolhand.LogResponse;
 import com.coolhandlabs.coolhand.model.Experiment;
+import com.coolhandlabs.coolhand.model.ExperimentArm;
+import com.coolhandlabs.coolhand.model.ExperimentArmLive;
+import com.coolhandlabs.coolhand.model.ExperimentLiveStat;
 import com.coolhandlabs.coolhand.model.ExperimentRevision;
 import com.coolhandlabs.coolhand.model.ExperimentStatusInfo;
 import com.coolhandlabs.coolhand.model.ListExperimentsParams;
 import com.coolhandlabs.coolhand.model.Page;
 import com.coolhandlabs.coolhand.model.RegisterExperimentArm;
 import com.coolhandlabs.coolhand.model.RegisterExperimentParams;
+import com.coolhandlabs.coolhand.model.SearchLogsParams;
 import com.coolhandlabs.coolhand.model.UpdateExperimentParams;
 import com.coolhandlabs.coolhand.support.LogCapture;
 import java.security.SecureRandom;
@@ -278,6 +282,67 @@ class ExperimentsLiveTest {
                     .build()).orElseThrow().status());
             assertEquals(422, assertThrows(CoolhandHttpException.class, () -> s.updateExperiment(registered.id(),
                     UpdateExperimentParams.builder().status("concluded").build())).status());
+        }
+
+        @Test
+        void searchesTheListWithQAndLeavesLiveOffTheListedArms() {
+            ExperimentService s = experiments();
+            String key = freshKey();
+            Experiment registered = s.registerExperiment(RegisterExperimentParams.builder()
+                    .key(key).name("java live " + key).evaluateAt(Instant.now().plus(Duration.ofDays(7)))
+                    .arms(RegisterExperimentArm.champion("control"), RegisterExperimentArm.challenger("variant"))
+                    .build()).orElseThrow();
+            try {
+                List<Experiment> found = s.listExperiments(ListExperimentsParams.builder().q(key.toUpperCase()).build()).items();
+                assertTrue(found.stream().anyMatch(e -> e.id().equals(registered.id())));
+                found.forEach(e -> e.arms().forEach(arm -> assertNull(arm.live())));
+                assertEquals(List.of(), s.listExperiments(ListExperimentsParams.builder().q("no-such-experiment-" + hex(6))
+                        .build()).items());
+            } finally {
+                s.updateExperiment(registered.id(), UpdateExperimentParams.builder().status("cancelled").build());
+            }
+        }
+
+        @Test
+        void returnsEachArmsLiveTrafficOnTheDetailByIdAndKeyAndOnRegister() {
+            ExperimentService s = experiments();
+            String key = freshKey();
+            Experiment registered = s.registerExperiment(RegisterExperimentParams.builder()
+                    .key(key).name("java live " + key).evaluateAt(Instant.now().plus(Duration.ofDays(7)))
+                    .arms(RegisterExperimentArm.champion("control"), RegisterExperimentArm.challenger("variant"))
+                    .build()).orElseThrow();
+            try {
+                for (Experiment detail : List.of(registered, s.getExperiment(registered.id()), s.getExperimentByKey(key))) {
+                    assertEquals(2, detail.arms().size());
+                    for (ExperimentArm arm : detail.arms()) {
+                        ExperimentArmLive live = arm.live();
+                        assertNotNull(live.asOf());
+                        assertTrue(live.exposures() == null || live.exposures() >= 0);
+                        assertEquals(0, live.calls());
+                        assertEquals(0, live.failures());
+                        for (ExperimentLiveStat stat : List.of(live.cost(), live.latencyMs())) {
+                            assertEquals(0, stat.n());
+                            assertNull(stat.total());
+                            assertNull(stat.mean());
+                            assertNull(stat.coverage());
+                        }
+                    }
+                }
+            } finally {
+                s.updateExperiment(registered.id(), UpdateExperimentParams.builder().status("cancelled").build());
+            }
+        }
+
+        @Test
+        void filtersLogsByExperimentKeyAndArm() {
+            assumeTrue(BASE_URL != null && PRIVATE_KEY != null, "COOLHAND_LIVE_BASE_URL and COOLHAND_LIVE_API_KEY not set");
+            LoggingService logging = new LoggingService(config(PRIVATE_KEY));
+            String unknown = freshKey();
+            assertEquals(0, logging.searchLogs(SearchLogsParams.builder().experimentKey(unknown).build()).items().size());
+            assertEquals(0, logging.searchLogs(SearchLogsParams.builder().experimentKey(unknown).experimentArm("challenger")
+                    .build()).items().size());
+            assertEquals(0, logging.searchLogs(SearchLogsParams.builder().experimentArm("no-such-arm-" + hex(6)).build())
+                    .items().size());
         }
     }
 }

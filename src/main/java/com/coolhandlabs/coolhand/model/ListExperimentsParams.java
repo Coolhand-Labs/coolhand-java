@@ -9,11 +9,12 @@ package com.coolhandlabs.coolhand.model;
  * @param kind {@code model}, {@code temperature}, {@code provider}, {@code mixed}, {@code prompt},
  *     {@code bakeoff} or {@code custom}
  * @param workloadId workload hashid
+ * @param q case-insensitive substring of the experiment key or name; blank is ignored
  * @param page 1-based page
  * @param per page size (at most 100, default 25)
  */
-public record ListExperimentsParams(String status, String origin, String kind, String workloadId, Integer page,
-        Integer per) {
+public record ListExperimentsParams(String status, String origin, String kind, String workloadId, String q,
+        Integer page, Integer per) {
     public static final ListExperimentsParams NONE = builder().build();
 
     public static Builder builder() {
@@ -26,6 +27,7 @@ public record ListExperimentsParams(String status, String origin, String kind, S
         private String origin;
         private String kind;
         private String workloadId;
+        private String q;
         private Integer page;
         private Integer per;
 
@@ -35,11 +37,12 @@ public record ListExperimentsParams(String status, String origin, String kind, S
         public Builder origin(String v) { this.origin = v; return this; }
         public Builder kind(String v) { this.kind = v; return this; }
         public Builder workloadId(String v) { this.workloadId = v; return this; }
+        public Builder q(String v) { this.q = v; return this; }
         public Builder page(int v) { this.page = v; return this; }
         public Builder per(int v) { this.per = v; return this; }
 
         public ListExperimentsParams build() {
-            return new ListExperimentsParams(status, origin, kind, workloadId, page, per);
+            return new ListExperimentsParams(status, origin, kind, workloadId, q, page, per);
         }
     }
 }

@@ -15,6 +15,9 @@ import java.time.Instant;
  * @param sourceApiResult detected source API result
  * @param sourceApplication source application
  * @param projectPath the {@code project_path} metadata value
+ * @param experimentKey only logs tagged into this A/B test ({@code metadata.coolhand_declared.experiment_key})
+ * @param experimentArm only logs tagged into this experiment arm ({@code metadata.coolhand_declared.arm});
+ *     without {@code experimentKey} it matches that arm in every experiment
  * @param unmatchedOnly only logs no template matched
  * @param daysBack rolling window in days
  * @param since window start ({@code Instant} or ISO-8601 {@code String})
@@ -29,7 +32,7 @@ import java.time.Instant;
  */
 public record SearchLogsParams(String templateId, String workloadId, String systemPromptContains,
         String userPromptContains, String model, String sourceApi, String sourceApiResult, String sourceApplication,
-        String projectPath, Boolean unmatchedOnly, Integer daysBack, Object since, Object until, Number minCost,
+        String projectPath, String experimentKey, String experimentArm, Boolean unmatchedOnly, Integer daysBack, Object since, Object until, Number minCost,
         String order, Boolean includePrompts, String sort, Integer page, Integer per, Boolean includeTotal) {
 
     public static final SearchLogsParams NONE = builder().build();
@@ -54,6 +57,8 @@ public record SearchLogsParams(String templateId, String workloadId, String syst
         private String sourceApiResult;
         private String sourceApplication;
         private String projectPath;
+        private String experimentKey;
+        private String experimentArm;
         private Boolean unmatchedOnly;
         private Integer daysBack;
         private Object since;
@@ -77,6 +82,8 @@ public record SearchLogsParams(String templateId, String workloadId, String syst
         public Builder sourceApiResult(String v) { this.sourceApiResult = v; return this; }
         public Builder sourceApplication(String v) { this.sourceApplication = v; return this; }
         public Builder projectPath(String v) { this.projectPath = v; return this; }
+        public Builder experimentKey(String v) { this.experimentKey = v; return this; }
+        public Builder experimentArm(String v) { this.experimentArm = v; return this; }
         public Builder unmatchedOnly(boolean v) { this.unmatchedOnly = v; return this; }
         public Builder daysBack(int v) { this.daysBack = v; return this; }
         public Builder since(Instant v) { this.since = v; return this; }
@@ -93,7 +100,7 @@ public record SearchLogsParams(String templateId, String workloadId, String syst
 
         public SearchLogsParams build() {
             return new SearchLogsParams(templateId, workloadId, systemPromptContains, userPromptContains, model,
-                    sourceApi, sourceApiResult, sourceApplication, projectPath, unmatchedOnly, daysBack, since, until,
+                    sourceApi, sourceApiResult, sourceApplication, projectPath, experimentKey, experimentArm, unmatchedOnly, daysBack, since, until,
                     minCost, order, includePrompts, sort, page, per, includeTotal);
         }
     }

@@ -10,6 +10,8 @@ import com.coolhandlabs.coolhand.CoolhandHttpException;
 import com.coolhandlabs.coolhand.DeclaredExperiment;
 import com.coolhandlabs.coolhand.model.Experiment;
 import com.coolhandlabs.coolhand.model.ExperimentArm;
+import com.coolhandlabs.coolhand.model.ExperimentArmLive;
+import com.coolhandlabs.coolhand.model.ExperimentLiveStat;
 import com.coolhandlabs.coolhand.model.ExperimentRevision;
 import com.coolhandlabs.coolhand.model.ExperimentStatusInfo;
 import com.coolhandlabs.coolhand.model.ListExperimentsParams;
@@ -43,7 +45,22 @@ class ExperimentServiceTest {
             + "\"arm_type\":\"template\",\"template_id\":\"tpl_1\",\"declared\":null},{\"key\":\"short\",\"name\":\"short\","
             + "\"role\":\"challenger\",\"arm_type\":\"metadata_tag\",\"template_id\":null,"
             + "\"declared\":{\"experiment\":{\"key\":\"checkout-copy\",\"arm\":\"short\"}}}]";
+    private static final String LIVE = "{\"as_of\":\"2026-12-09T14:02:31Z\",\"exposures\":120,"
+            + "\"first_exposure_at\":\"2026-12-01T09:20:00Z\",\"latest_exposure_at\":\"2026-12-09T13:59:12Z\","
+            + "\"calls\":118,\"failures\":3,\"cost\":{\"n\":112,\"total\":0.4704,\"mean\":0.0042,\"coverage\":0.9739},"
+            + "\"latency_ms\":{\"n\":115,\"total\":212750,\"mean\":1850,\"coverage\":1}}";
+    private static final String EMPTY_LIVE = "{\"as_of\":\"2026-12-09T14:02:31Z\",\"exposures\":null,"
+            + "\"first_exposure_at\":null,\"latest_exposure_at\":null,\"calls\":0,\"failures\":0,"
+            + "\"cost\":{\"n\":0,\"total\":null,\"mean\":null,\"coverage\":null},"
+            + "\"latency_ms\":{\"n\":0,\"total\":null,\"mean\":null,\"coverage\":null}}";
     private static final String DETAIL = SUMMARY + ",\"result\":{\"window\":{},\"metrics\":{}},\"revisions\":[]}";
+
+    // The detail view's arms carry `live`; SUMMARY's, like the list's, do not.
+    private static String detailWithLive(String controlLive, String shortLive) {
+        return DETAIL.replace("\"declared\":null}", "\"declared\":null,\"live\":" + controlLive + "}")
+                .replace("\"arm\":\"short\"}}}", "\"arm\":\"short\"}},\"live\":" + shortLive + "}");
+    }
+
     private static final String STATUS = "{\"key\":\"TicketTriage#call/haiku\",\"status\":\"running\","
             + "\"started_at\":\"2026-12-01T00:00:00Z\",\"evaluate_at\":\"2026-12-08T00:00:00Z\",\"ended_at\":null,"
             + "\"revisions\":[{\"fingerprint\":\"3f9a\",\"status\":\"concluded\",\"traffic_percent\":20.0,"
@@ -520,5 +537,91 @@ class ExperimentServiceTest {
         assertTrue(s.experimentStatus("k").isPresent());
         api.take();
         assertNull(api.poll(Duration.ofMillis(100)));
+    }
+
+    @Test
+    void listSendsQAlongsideTheOtherFilters() {
+        api.on("/api/v2/experiments", FakeServer.json(200, "[]"));
+        service().listExperiments(ListExperimentsParams.builder().q("haiku & co").status("running").build());
+        assertEquals("/api/v2/experiments?status=running&q=haiku+%26+co", api.take().target());
+    }
+
+    @Test
+    void listLeavesLiveOffTheArms() {
+        api.on("/api/v2/experiments", FakeServer.json(200, "[" + SUMMARY + "}]"));
+        Experiment e = service().listExperiments(null).items().get(0);
+        assertEquals(2, e.arms().size());
+        e.arms().forEach(arm -> assertNull(arm.live()));
+    }
+
+    @Test
+    void getReadsEachArmsLiveTraffic() {
+        api.on("/api/v2/experiments/", FakeServer.json(200, detailWithLive(LIVE, EMPTY_LIVE)));
+        List<ExperimentArm> arms = service().getExperiment("exp_1").arms();
+
+        ExperimentArmLive live = arms.get(0).live();
+        assertEquals("2026-12-09T14:02:31Z", live.asOf());
+        assertEquals(120L, live.exposures());
+        assertEquals("2026-12-01T09:20:00Z", live.firstExposureAt());
+        assertEquals("2026-12-09T13:59:12Z", live.latestExposureAt());
+        assertEquals(118, live.calls());
+        assertEquals(3, live.failures());
+        assertEquals(112, live.cost().n());
+        assertEquals(0.4704, live.cost().total());
+        assertEquals(0.0042, live.cost().mean());
+        assertEquals(0.9739, live.cost().coverage());
+        assertEquals(115, live.latencyMs().n());
+        assertEquals(212750.0, live.latencyMs().total());
+        assertEquals(1850.0, live.latencyMs().mean());
+        assertEquals(1.0, live.latencyMs().coverage());
+    }
+
+    @Test
+    void keepsTheNullableLiveFieldsAsNull() {
+        api.on("/api/v2/experiments/", FakeServer.json(200, detailWithLive(LIVE, EMPTY_LIVE)));
+        ExperimentArmLive live = service().getExperiment("exp_1").arms().get(1).live();
+        assertNull(live.exposures());
+        assertNull(live.firstExposureAt());
+        assertNull(live.latestExposureAt());
+        assertEquals(0, live.calls());
+        for (ExperimentLiveStat stat : List.of(live.cost(), live.latencyMs())) {
+            assertEquals(0, stat.n());
+            assertNull(stat.total());
+            assertNull(stat.mean());
+            assertNull(stat.coverage());
+        }
+    }
+
+    @Test
+    void keepsZeroExposuresDistinctFromNull() {
+        String zero = LIVE.replace("\"exposures\":120", "\"exposures\":0");
+        api.on("/api/v2/experiments/", FakeServer.json(200, detailWithLive(zero, EMPTY_LIVE)));
+        assertEquals(0L, service().getExperiment("exp_1").arms().get(0).live().exposures());
+    }
+
+    @Test
+    void keepsFieldsTheDefinitionDoesNotDeclareInRaw() {
+        String extended = LIVE.replace("\"calls\":118", "\"p95_ms\":4100,\"calls\":118")
+                .replace("\"cost\":{", "\"cost\":{\"currency\":\"USD\",");
+        api.on("/api/v2/experiments/", FakeServer.json(200, detailWithLive(extended, EMPTY_LIVE)));
+        ExperimentArmLive live = service().getExperiment("exp_1").arms().get(0).live();
+        assertEquals(4100, live.raw().get("p95_ms").asInt());
+        assertEquals("USD", live.cost().raw().get("currency").asText());
+    }
+
+    @Test
+    void liveIsOnEveryDetailShapedResponse() {
+        String detail = detailWithLive(LIVE, EMPTY_LIVE);
+        api.on("/api/v2/experiments/by_key/", FakeServer.json(200, detail));
+        assertEquals(118, service().getExperimentByKey("checkout-copy").arms().get(0).live().calls());
+
+        api.on("/api/v2/experiments", FakeServer.json(201, detail));
+        assertEquals(118, service().registerExperiment(RegisterExperimentParams.builder().key("k").name("n")
+                .arms(RegisterExperimentArm.champion("control"), RegisterExperimentArm.challenger("short")).build())
+                .orElseThrow().arms().get(0).live().calls());
+
+        api.on("/api/v2/experiments/", FakeServer.json(200, detail));
+        assertEquals(118, service().updateExperiment("exp_1", UpdateExperimentParams.builder().name("n2").build())
+                .orElseThrow().arms().get(0).live().calls());
     }
 }
