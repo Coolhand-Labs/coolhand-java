@@ -8,8 +8,11 @@ import com.coolhandlabs.coolhand.model.ClientFile;
 import com.coolhandlabs.coolhand.model.ClientFileUpload;
 import com.coolhandlabs.coolhand.model.BulkLinkFeedbackResult;
 import com.coolhandlabs.coolhand.model.DownloadedClientFile;
+import com.coolhandlabs.coolhand.model.ExperimentDetail;
+import com.coolhandlabs.coolhand.model.ExperimentSummary;
 import com.coolhandlabs.coolhand.model.GetLogContentOptions;
 import com.coolhandlabs.coolhand.model.ListClientFilesParams;
+import com.coolhandlabs.coolhand.model.ListExperimentsParams;
 import com.coolhandlabs.coolhand.model.ListReferencedFileSessionsParams;
 import com.coolhandlabs.coolhand.model.ListStepTemplatesParams;
 import com.coolhandlabs.coolhand.model.MetricsWindow;
@@ -26,6 +29,7 @@ import com.coolhandlabs.coolhand.model.UpsertTemplateParams;
 import com.coolhandlabs.coolhand.model.UpsertWorkloadParams;
 import com.coolhandlabs.coolhand.services.BaseService;
 import com.coolhandlabs.coolhand.services.ClientFileService;
+import com.coolhandlabs.coolhand.services.ExperimentService;
 import com.coolhandlabs.coolhand.services.FeedbackService;
 import com.coolhandlabs.coolhand.services.HelpCenterDocsService;
 import com.coolhandlabs.coolhand.services.LlmReferenceService;
@@ -79,6 +83,7 @@ public final class Coolhand implements AutoCloseable {
     private final TemplateService templateService;
     private final StepTemplateService stepTemplateService;
     private final WorkloadService workloadService;
+    private final ExperimentService experimentService;
     private final ClientFileService clientFileService;
     private final LlmReferenceService llmReferenceService;
     private final HelpCenterDocsService helpCenterDocsService;
@@ -107,6 +112,7 @@ public final class Coolhand implements AutoCloseable {
         this.templateService = new TemplateService(config);
         this.stepTemplateService = new StepTemplateService(config);
         this.workloadService = new WorkloadService(config);
+        this.experimentService = new ExperimentService(config);
         this.clientFileService = new ClientFileService(config);
         this.llmReferenceService = new LlmReferenceService(config);
         this.helpCenterDocsService = new HelpCenterDocsService(config);
@@ -404,6 +410,18 @@ public final class Coolhand implements AutoCloseable {
         return templateService.upsert(params);
     }
 
+    // ------------------------------------------------------------------ experiments
+
+    /** The client's A/B tests, newest first (private API key). See {@code docs/experiments.md}. */
+    public Page<ExperimentSummary> listExperiments(ListExperimentsParams params) {
+        return experimentService.listExperiments(params);
+    }
+
+    /** One A/B test with its last evaluation (private API key). */
+    public ExperimentDetail getExperiment(String id) {
+        return experimentService.getExperiment(id);
+    }
+
     // ------------------------------------------------------------------ referenced files
 
     public Page<JsonNode> searchReferencedFiles(SearchReferencedFilesParams params) {
@@ -533,6 +551,7 @@ public final class Coolhand implements AutoCloseable {
     public TemplateService templateService() { return templateService; }
     public StepTemplateService stepTemplateService() { return stepTemplateService; }
     public WorkloadService workloadService() { return workloadService; }
+    public ExperimentService experimentService() { return experimentService; }
     public ClientFileService clientFileService() { return clientFileService; }
     public LlmReferenceService llmReferenceService() { return llmReferenceService; }
     public HelpCenterDocsService helpCenterDocsService() { return helpCenterDocsService; }

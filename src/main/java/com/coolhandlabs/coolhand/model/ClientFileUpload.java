@@ -1,7 +1,5 @@
 package com.coolhandlabs.coolhand.model;
 
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -18,7 +16,7 @@ public record ClientFileUpload(String name, String fileType, String description,
         Map<String, Object> metadata) {
 
     public ClientFileUpload {
-        metadata = metadata == null ? null : Collections.unmodifiableMap(new LinkedHashMap<>(metadata));
+        metadata = metadata == null ? null : OrderedMaps.copy(metadata);
     }
 
     public static ClientFileUpload of(String name, byte[] file, String filename) {

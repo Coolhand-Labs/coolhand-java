@@ -184,6 +184,15 @@ Page<JsonNode> workloads = coolhand.searchWorkloads(SearchWorkloadsParams.builde
 
 See [docs/workload-search.md](docs/workload-search.md).
 
+## Reading Experiments
+
+```java
+Page<ExperimentSummary> experiments = coolhand.listExperiments(ListExperimentsParams.builder().status("running").build());
+ExperimentDetail experiment = coolhand.getExperiment(experiments.items().get(0).id()); // with its last evaluation
+```
+
+See [docs/experiments.md](docs/experiments.md).
+
 ## Reading the Help Center
 
 ```java
@@ -435,7 +444,8 @@ Behavioural differences:
 - **Request bodies** of captured calls are read in full before sending (so they can be logged and
   sent); coolhand-node streams them.
 - **Read results** are Jackson `JsonNode`s inside typed envelopes (`Page`, `Pagination`,
-  `FeedbackResponse`, `LogResponse`, ...), so new server fields are never lost.
+  `FeedbackResponse`, `LogResponse`, ...), so new server fields are never lost. Experiments are
+  typed records instead, with new server fields kept in `additionalProperties()`.
 - **Brotli** (`br`) responses are decoded only when `org.brotli:dec` is on the classpath;
   otherwise they are logged as received.
 
@@ -457,7 +467,7 @@ logs or exception messages, and requests to Coolhand never follow redirects. See
 - [Feedback](docs/feedback.md) and [feedback links](docs/feedback-links.md)
 - [Log search](docs/log-search.md), [template search](docs/template-search.md),
   [step templates](docs/step-templates.md), [workloads](docs/workload-search.md),
-  [referenced files](docs/llm-reference-search.md)
+  [experiments](docs/experiments.md), [referenced files](docs/llm-reference-search.md)
 - [Client files](docs/client-file-upload.md)
 - [Help center](docs/help-center.md)
 
