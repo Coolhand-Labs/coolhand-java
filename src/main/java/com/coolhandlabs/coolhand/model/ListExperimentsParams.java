@@ -1,0 +1,44 @@
+package com.coolhandlabs.coolhand.model;
+
+/**
+ * Filters for {@code listExperiments}. See {@code docs/experiments.md}.
+ *
+ * @param status {@code running}, {@code concluded} or {@code cancelled}
+ * @param origin {@code detected}, {@code bakeoff}, {@code api}, {@code admin} or {@code squishling}
+ * @param kind {@code model}, {@code temperature}, {@code provider}, {@code mixed}, {@code prompt},
+ *     {@code bakeoff} or {@code custom}
+ * @param workloadId workload hashid
+ * @param page 1-based page
+ * @param per page size (server default 25, max 100)
+ */
+public record ListExperimentsParams(String status, String origin, String kind, String workloadId, Integer page,
+        Integer per) {
+    public static final ListExperimentsParams NONE = builder().build();
+
+    public static Builder builder() {
+        return new Builder();
+    }
+
+    /** Builder for {@link ListExperimentsParams}. */
+    public static final class Builder {
+        private String status;
+        private String origin;
+        private String kind;
+        private String workloadId;
+        private Integer page;
+        private Integer per;
+
+        private Builder() {}
+
+        public Builder status(String v) { this.status = v; return this; }
+        public Builder origin(String v) { this.origin = v; return this; }
+        public Builder kind(String v) { this.kind = v; return this; }
+        public Builder workloadId(String v) { this.workloadId = v; return this; }
+        public Builder page(int v) { this.page = v; return this; }
+        public Builder per(int v) { this.per = v; return this; }
+
+        public ListExperimentsParams build() {
+            return new ListExperimentsParams(status, origin, kind, workloadId, page, per);
+        }
+    }
+}

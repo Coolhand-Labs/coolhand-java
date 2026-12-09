@@ -5,6 +5,7 @@ import com.coolhandlabs.coolhand.FeedbackResponse;
 import com.coolhandlabs.coolhand.LlmRequestLogFeedback;
 import com.coolhandlabs.coolhand.Pagination;
 import com.coolhandlabs.coolhand.Sentiment;
+import com.coolhandlabs.coolhand.internal.Json;
 import com.coolhandlabs.coolhand.model.Page;
 import com.coolhandlabs.coolhand.model.SearchFeedbackParams;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -105,8 +106,7 @@ public final class FeedbackService extends BaseService {
         q.set("page", p.page());
         q.set("per", p.per());
         return getJson(q.appendTo(apiEndpoint), "Feedback").thenApply(body -> {
-            JsonNode feedback = body.get("feedback");
-            List<JsonNode> items = feedback == null || feedback.isNull() ? List.of() : Services.items(feedback, "Feedback");
+            List<JsonNode> items = Json.optional(body, "feedback").map(f -> Json.items(f, "Feedback")).orElse(List.of());
             return new Page<>(items, Pagination.fromJson(body.get("pagination")));
         });
     }

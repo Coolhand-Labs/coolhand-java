@@ -10,6 +10,7 @@ import com.coolhandlabs.coolhand.internal.JsText;
 import com.coolhandlabs.coolhand.internal.Json;
 import com.coolhandlabs.coolhand.internal.Log;
 import com.coolhandlabs.coolhand.internal.UrlParts;
+import com.coolhandlabs.coolhand.model.Page;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
 import java.net.URI;
@@ -21,11 +22,13 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /**
@@ -524,11 +527,16 @@ public abstract class BaseService {
     }
 
     /** GETs a bare-array list endpoint and reads its pagination headers. */
-    protected CompletableFuture<com.coolhandlabs.coolhand.model.Page<JsonNode>> listPage(String url, String noun,
-            Integer page, Integer per) {
+    protected CompletableFuture<Page<JsonNode>> listPage(String url, String noun, Integer page, Integer per) {
+        return listPage(url, noun, page, per, Function.identity());
+    }
+
+    /** GETs a bare-array list endpoint, parses each item with {@code parse} and reads its pagination headers. */
+    protected <T> CompletableFuture<Page<T>> listPage(String url, String noun, Integer page, Integer per,
+            Function<JsonNode, T> parse) {
         return getJsonWithHeaders(url, noun).thenApply(r -> {
-            java.util.List<JsonNode> items = Services.items(r.body(), noun);
-            return new com.coolhandlabs.coolhand.model.Page<>(items,
+            List<JsonNode> items = Json.items(r.body(), noun);
+            return new Page<>(items.stream().map(parse).toList(),
                     paginationFromHeaders(r.headers(), items.size(), page, per));
         });
     }

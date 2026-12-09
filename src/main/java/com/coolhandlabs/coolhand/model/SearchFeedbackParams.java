@@ -1,6 +1,5 @@
 package com.coolhandlabs.coolhand.model;
 
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -17,7 +16,7 @@ public record SearchFeedbackParams(Map<String, Object> predicates, Integer page,
     public static final SearchFeedbackParams NONE = builder().build();
 
     public SearchFeedbackParams {
-        predicates = Collections.unmodifiableMap(new LinkedHashMap<>(predicates == null ? Map.of() : predicates));
+        predicates = OrderedMaps.copy(predicates == null ? Map.of() : predicates);
     }
 
     public static Builder builder() {
