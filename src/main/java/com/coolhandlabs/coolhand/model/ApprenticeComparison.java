@@ -132,7 +132,7 @@ public record ApprenticeComparison(Summary summary, List<Example> examples, Pagi
         JsonNode window = object(n, "window");
         JsonNode counts = object(n, "counts");
         Map<String, Long> countMap = new LinkedHashMap<>();
-        counts.fields().forEachRemaining(e -> countMap.put(e.getKey(), integer(e.getValue(), "counts." + e.getKey())));
+        counts.properties().forEach(e -> countMap.put(e.getKey(), integer(e.getValue(), "counts." + e.getKey())));
         return new Summary(Json.text(n, "answer_key"),
                 new Window(Json.text(window, "from"), Json.text(window, "to")),
                 integer(n.get("calls"), "calls"),
