@@ -61,6 +61,9 @@ public record CallData(
         responseHeaders = responseHeaders == null ? null : Collections.unmodifiableMap(new LinkedHashMap<>(responseHeaders));
         // Only a strict true is ever sent.
         streamIncomplete = Boolean.TRUE.equals(streamIncomplete) ? Boolean.TRUE : null;
+        if (durationMs != null && durationMs < 0) {
+            throw new IllegalArgumentException("durationMs must not be negative: " + durationMs);
+        }
     }
 
     public static Builder builder() {
@@ -105,12 +108,9 @@ public record CallData(
          * Wall-clock milliseconds the call took, sent as {@code duration_ms}. Measure it with a
          * monotonic clock ({@link System#nanoTime()}), not by subtracting timestamps.
          *
-         * @throws IllegalArgumentException if negative
+         * A negative value makes {@link #build()} throw {@link IllegalArgumentException}.
          */
         public Builder durationMs(long durationMs) {
-            if (durationMs < 0) {
-                throw new IllegalArgumentException("durationMs must not be negative: " + durationMs);
-            }
             this.durationMs = durationMs;
             return this;
         }

@@ -97,7 +97,9 @@ class LoggingServiceTest {
 
     @Test
     void aNegativeDurationIsRejected() {
-        assertThrows(IllegalArgumentException.class, () -> CallData.builder().durationMs(-1));
+        assertThrows(IllegalArgumentException.class, () -> CallData.builder().durationMs(-1).build());
+        assertThrows(IllegalArgumentException.class, () -> new CallData(1, "t", "POST", "https://api.test.com/v1/test",
+                Map.of(), null, null, null, 200, "https", null, -5L));
     }
 
     @Test

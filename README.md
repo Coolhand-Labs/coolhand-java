@@ -429,6 +429,8 @@ Behavioural differences:
   `enqueue`.
 - **Collector**: calls captured by the integrations use `coolhand-java-<version>-global-monitoring`
   (coolhand-node's instance-based monitor reports `manual` for them).
+- **`duration_ms`**: Java reports the call's wall-clock latency in `raw_request` (monotonic clock,
+  request start to the end of the response or stream); coolhand-node does not send it yet.
 - **`protocol`** is the URL scheme (`https`/`http`); coolhand-node also reports `fetch`.
 - **Early close of a non-streamed body**: Java JSON parsers stop at the end of the value without
   reading to end of input, so when the host closes a non-streamed body early the capture reads the
