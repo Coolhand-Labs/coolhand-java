@@ -15,9 +15,6 @@ import java.time.Instant;
  * @param sourceApiResult detected source API result
  * @param sourceApplication source application
  * @param projectPath the {@code project_path} metadata value
- * @param experimentKey only logs tagged into this A/B test ({@code metadata.coolhand_declared.experiment_key})
- * @param experimentArm only logs tagged into this experiment arm ({@code metadata.coolhand_declared.arm});
- *     without {@code experimentKey} it matches that arm in every experiment
  * @param unmatchedOnly only logs no template matched
  * @param daysBack rolling window in days
  * @param since window start ({@code Instant} or ISO-8601 {@code String})
@@ -29,11 +26,15 @@ import java.time.Instant;
  * @param page 1-based page
  * @param per page size (server default 25, max 100)
  * @param includeTotal ask for exact totals (a COUNT on the server)
+ * @param experimentKey only logs tagged into this A/B test ({@code metadata.coolhand_declared.experiment_key})
+ * @param experimentArm only logs tagged into this experiment arm ({@code metadata.coolhand_declared.arm});
+ *     without {@code experimentKey} it matches that arm in every experiment
  */
 public record SearchLogsParams(String templateId, String workloadId, String systemPromptContains,
         String userPromptContains, String model, String sourceApi, String sourceApiResult, String sourceApplication,
-        String projectPath, String experimentKey, String experimentArm, Boolean unmatchedOnly, Integer daysBack, Object since, Object until, Number minCost,
-        String order, Boolean includePrompts, String sort, Integer page, Integer per, Boolean includeTotal) {
+        String projectPath, Boolean unmatchedOnly, Integer daysBack, Object since, Object until, Number minCost,
+        String order, Boolean includePrompts, String sort, Integer page, Integer per, Boolean includeTotal,
+        String experimentKey, String experimentArm) {
 
     public static final SearchLogsParams NONE = builder().build();
 
@@ -100,8 +101,8 @@ public record SearchLogsParams(String templateId, String workloadId, String syst
 
         public SearchLogsParams build() {
             return new SearchLogsParams(templateId, workloadId, systemPromptContains, userPromptContains, model,
-                    sourceApi, sourceApiResult, sourceApplication, projectPath, experimentKey, experimentArm, unmatchedOnly, daysBack, since, until,
-                    minCost, order, includePrompts, sort, page, per, includeTotal);
+                    sourceApi, sourceApiResult, sourceApplication, projectPath, unmatchedOnly, daysBack, since, until,
+                    minCost, order, includePrompts, sort, page, per, includeTotal, experimentKey, experimentArm);
         }
     }
 }

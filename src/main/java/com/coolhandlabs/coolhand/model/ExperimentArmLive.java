@@ -25,9 +25,7 @@ public record ExperimentArmLive(String asOf, Long exposures, String firstExposur
         long calls, long failures, ExperimentLiveStat cost, ExperimentLiveStat latencyMs, JsonNode raw) {
 
     public static ExperimentArmLive fromJson(JsonNode node) {
-        JsonNode exposures = node.get("exposures");
-        return new ExperimentArmLive(Json.text(node, "as_of"),
-                exposures != null && exposures.isNumber() ? exposures.longValue() : null,
+        return new ExperimentArmLive(Json.text(node, "as_of"), Json.integer(node, "exposures"),
                 Json.text(node, "first_exposure_at"), Json.text(node, "latest_exposure_at"),
                 node.path("calls").asLong(), node.path("failures").asLong(),
                 ExperimentLiveStat.fromJson(node.path("cost")), ExperimentLiveStat.fromJson(node.path("latency_ms")),

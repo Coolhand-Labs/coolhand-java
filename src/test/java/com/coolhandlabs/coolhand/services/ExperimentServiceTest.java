@@ -593,6 +593,14 @@ class ExperimentServiceTest {
     }
 
     @Test
+    void treatsALiveThatIsNullOrNotAnObjectAsAbsent() {
+        api.on("/api/v2/experiments/", FakeServer.json(200, detailWithLive("null", "\"n/a\"")));
+        List<ExperimentArm> arms = service().getExperiment("exp_1").arms();
+        assertNull(arms.get(0).live());
+        assertNull(arms.get(1).live());
+    }
+
+    @Test
     void keepsZeroExposuresDistinctFromNull() {
         String zero = LIVE.replace("\"exposures\":120", "\"exposures\":0");
         api.on("/api/v2/experiments/", FakeServer.json(200, detailWithLive(zero, EMPTY_LIVE)));

@@ -1,5 +1,6 @@
 package com.coolhandlabs.coolhand.model;
 
+import com.coolhandlabs.coolhand.internal.Json;
 import com.fasterxml.jackson.databind.JsonNode;
 
 /**
@@ -16,12 +17,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 public record ExperimentLiveStat(long n, Double total, Double mean, Double coverage, JsonNode raw) {
 
     public static ExperimentLiveStat fromJson(JsonNode node) {
-        return new ExperimentLiveStat(node.path("n").asLong(), number(node, "total"), number(node, "mean"),
-                number(node, "coverage"), node);
-    }
-
-    static Double number(JsonNode node, String field) {
-        JsonNode value = node.get(field);
-        return value != null && value.isNumber() ? value.doubleValue() : null;
+        return new ExperimentLiveStat(node.path("n").asLong(), Json.number(node, "total"), Json.number(node, "mean"),
+                Json.number(node, "coverage"), node);
     }
 }
