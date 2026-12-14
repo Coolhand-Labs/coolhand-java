@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
-/** Workloads: list with cost/performance metrics, and upsert by key ({@code /api/v2/workloads}). */
+/** Workloads: list with cost/performance metrics, get by hashid or slug, and upsert by key ({@code /api/v2/workloads}). */
 public final class WorkloadService extends BaseService {
     public WorkloadService(ServiceConfig config) {
         super(config, "/api/v2/workloads");
@@ -30,6 +30,20 @@ public final class WorkloadService extends BaseService {
 
     public Page<JsonNode> searchWorkloads(SearchWorkloadsParams params) {
         return await(searchWorkloadsAsync(params));
+    }
+
+    /**
+     * One workload by its hashid or slug (private key), the same fields as a list row. The id goes
+     * into the path as given and the server matches a slug case-insensitively.
+     *
+     * @throws IllegalArgumentException if {@code idOrSlug} is null or blank, before any request
+     */
+    public CompletableFuture<JsonNode> getWorkloadAsync(String idOrSlug) {
+        return getJson(buildResourceUrl(idOrSlug, "getWorkload: id must be a non-empty string"), "Workload");
+    }
+
+    public JsonNode getWorkload(String idOrSlug) {
+        return await(getWorkloadAsync(idOrSlug));
     }
 
     /** Creates or updates a workload by key (private key); empty on a dry run. */

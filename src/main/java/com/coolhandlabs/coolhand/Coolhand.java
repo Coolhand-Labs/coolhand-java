@@ -394,6 +394,14 @@ public final class Coolhand implements AutoCloseable {
         return workloadService.searchWorkloads(params);
     }
 
+    /**
+     * One workload by hashid or slug (private API key). Store the hashid: a slug changes when the
+     * workload is renamed.
+     */
+    public JsonNode getWorkload(String idOrSlug) {
+        return workloadService.getWorkload(idOrSlug);
+    }
+
     /** Creates or updates a workload by key (private API key); empty on a dry run. */
     public Optional<UpsertResult> upsertWorkload(UpsertWorkloadParams params) {
         return workloadService.upsert(params);
