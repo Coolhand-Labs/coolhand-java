@@ -19,8 +19,9 @@ Page<JsonNode> page = coolhand.searchWorkloads(SearchWorkloadsParams.builder()
   search expects.
 - Each row also carries `slug` (a name-based, per-client unique, case-insensitive identifier; `null`
   until the server has backfilled the row) and `url` (the canonical dashboard URL, e.g.
-  `https://coolhandlabs.com/c/<client>/workloads/Super-Agent`, ending in the hashid while `slug` is `null`). Rows are `JsonNode`s, so read them
-  as `row.path("slug")` and `row.path("url")`: both may be absent against a server that predates them.
+  `https://coolhandlabs.com/c/<client>/workloads/Super-Agent`, ending in the hashid while `slug` is
+  `null`). Rows are `JsonNode`s, so read them as `row.path("slug")` and `row.path("url")`: both may be
+  absent against a server that predates them.
 - `422` for a malformed metrics window, `504` when an aggregate exceeds the statement timeout.
 - Creating and renaming by key: `coolhand.upsertWorkload(...)`, see
   [declared-workloads.md](declared-workloads.md#creating-and-renaming-explicitly).
