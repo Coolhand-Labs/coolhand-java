@@ -8,6 +8,7 @@ import com.coolhandlabs.coolhand.CoolhandHttpException;
 import com.coolhandlabs.coolhand.model.Page;
 import com.coolhandlabs.coolhand.model.SearchWorkloadsParams;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.Locale;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -33,14 +34,14 @@ class WorkloadLiveTest {
 
         JsonNode byId = s.getWorkload(id);
         assertEquals(id, byId.get("id").asText());
-        assertEquals(row.get("name").asText(), byId.get("name").asText());
+        assertEquals(row.path("name").asText(), byId.path("name").asText());
         assertEquals(row.path("slug"), byId.path("slug"));
         assertEquals(row.path("url"), byId.path("url"));
 
         JsonNode slug = byId.path("slug");
         if (slug.isTextual()) {
             assertEquals(id, s.getWorkload(slug.asText()).get("id").asText());
-            assertEquals(id, s.getWorkload(slug.asText().toUpperCase()).get("id").asText());
+            assertEquals(id, s.getWorkload(slug.asText().toUpperCase(Locale.ROOT)).get("id").asText());
         }
     }
 

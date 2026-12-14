@@ -29,7 +29,7 @@ JsonNode byHashid = coolhand.getWorkload("a1b2c3");
 JsonNode bySlug = coolhand.getWorkload("Super-Agent");   // matched case-insensitively
 
 String url = bySlug.path("url").asText(null);            // dashboard link, absent on older servers
-String slug = bySlug.path("slug").isTextual() ? bySlug.get("slug").asText() : null;
+String slug = bySlug.path("slug").asText(null);           // null until the row is backfilled
 ```
 
 - `getWorkload` (and `WorkloadService.getWorkloadAsync`) wraps `GET /api/v2/workloads/{id}` and

@@ -11,7 +11,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
-/** Workloads: list with cost/performance metrics, get by hashid or slug, and upsert by key ({@code /api/v2/workloads}). */
+/**
+ * Workloads: list with cost/performance metrics, get by hashid or slug, and upsert by key
+ * ({@code /api/v2/workloads}).
+ */
 public final class WorkloadService extends BaseService {
     public WorkloadService(ServiceConfig config) {
         super(config, "/api/v2/workloads");

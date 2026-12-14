@@ -141,6 +141,8 @@ class ReadServicesTest {
         assertEquals("Super-Agent", bySlug.get("slug").asText());
         assertEquals("https://coolhandlabs.com/c/acme/workloads/Super-Agent", bySlug.get("url").asText());
 
+        assertEquals("Super-Agent", s.getWorkloadAsync("Super-Agent").join().get("slug").asText());
+        assertEquals("/api/v2/workloads/Super-Agent", api.take().target());
         s.getWorkload("super-agent");
         assertEquals("/api/v2/workloads/super-agent", api.take().target());
         s.getWorkload("a1b2c3");
