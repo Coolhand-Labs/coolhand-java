@@ -95,6 +95,10 @@ coolhand.upsertTemplate(UpsertTemplateParams.key("Parser#call/squish:L2")
         .withName("Parser · squish L2"));
 ```
 
+- The returned `record` also carries `slug` and `url` (`record().path("slug")`, `record().path("url")`),
+  which can be absent or `null` against an older server. Fetch a workload later with
+  `coolhand.getWorkload(hashidOrSlug)` (see [workload-search.md](workload-search.md)); a slug changes
+  when the workload is renamed, so keep the hashid.
 - Only the fields you set are sent; the key is immutable and a new `name` renames.
 - `created()` is true for a new record (201) and false for an update (200). The result is empty
   only in dry-run mode.

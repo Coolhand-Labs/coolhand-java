@@ -180,9 +180,12 @@ See [docs/step-templates.md](docs/step-templates.md).
 ```java
 Page<JsonNode> workloads = coolhand.searchWorkloads(SearchWorkloadsParams.builder()
         .includeTemplates(true).metrics(MetricsWindow.include(true).withDaysBack(7)).build());
+JsonNode workload = coolhand.getWorkload("Super-Agent");   // hashid or slug
+String dashboardUrl = workload.path("url").asText(null);
 ```
 
-See [docs/workload-search.md](docs/workload-search.md).
+Workloads carry a name-based `slug` and a dashboard `url`; a slug changes on rename, so store the
+hashid. See [docs/workload-search.md](docs/workload-search.md).
 
 ## Reading the Help Center
 

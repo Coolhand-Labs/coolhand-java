@@ -81,6 +81,13 @@ class CoolhandTest {
     }
 
     @Test
+    void getWorkloadFetchesByHashidOrSlug() {
+        api.on("/api/v2/workloads/", FakeServer.json(200, "{\"id\":\"w1\",\"slug\":\"Super-Agent\"}"));
+        assertEquals("Super-Agent", coolhand().getWorkload("Super-Agent").get("slug").asText());
+        assertEquals("/api/v2/workloads/Super-Agent", api.take().target());
+    }
+
+    @Test
     void sanitizeHeadersIsExposed() {
         assertEquals(Map.of("authorization", "[REDACTED]"), coolhand().sanitizeHeaders(Map.of("Authorization", "x"), null));
     }

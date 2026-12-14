@@ -107,6 +107,80 @@ class ReadServicesTest {
     }
 
     @Test
+    void workloadsCarrySlugAndUrlWhenTheServerSendsThem() {
+        api.on("/api/v2/workloads", FakeServer.json(200, "[{\"id\":\"w1\",\"slug\":\"Super-Agent\","
+                + "\"url\":\"https://coolhandlabs.com/c/acme/workloads/Super-Agent\"},"
+                + "{\"id\":\"w2\",\"slug\":null,\"url\":\"https://coolhandlabs.com/c/acme/workloads/w2\"},{\"id\":\"w3\"}]"));
+        WorkloadService s = new WorkloadService(config());
+        List<JsonNode> rows = s.searchWorkloads(null).items();
+        assertEquals("Super-Agent", rows.get(0).get("slug").asText());
+        assertEquals("https://coolhandlabs.com/c/acme/workloads/Super-Agent", rows.get(0).get("url").asText());
+        assertTrue(rows.get(1).get("slug").isNull());
+        assertTrue(rows.get(2).path("slug").isMissingNode());
+        assertTrue(rows.get(2).path("url").isMissingNode());
+
+        api.on("/api/v2/workloads/by_key/", FakeServer.json(201, "{\"id\":\"w4\",\"slug\":\"New-One\","
+                + "\"url\":\"https://coolhandlabs.com/c/acme/workloads/New-One\"}"));
+        UpsertResult created = s.upsert(UpsertWorkloadParams.key("new/one").withName("New One")).orElseThrow();
+        assertTrue(created.created());
+        assertEquals("New-One", created.record().get("slug").asText());
+        assertEquals("https://coolhandlabs.com/c/acme/workloads/New-One", created.record().get("url").asText());
+    }
+
+    @Test
+    void getWorkloadPassesTheHashidOrSlugThroughAsThePathSegment() {
+        api.on("/api/v2/workloads/", FakeServer.json(200, "{\"id\":\"w1\",\"slug\":\"Super-Agent\","
+                + "\"url\":\"https://coolhandlabs.com/c/acme/workloads/Super-Agent\",\"name\":\"Super Agent\"}"));
+        WorkloadService s = new WorkloadService(config());
+
+        JsonNode bySlug = s.getWorkload("Super-Agent");
+        FakeServer.Received r = api.take();
+        assertEquals("GET", r.method());
+        assertEquals("/api/v2/workloads/Super-Agent", r.target());
+        assertEquals(TestSupport.API_KEY, r.header("X-API-Key"));
+        assertEquals("Super-Agent", bySlug.get("slug").asText());
+        assertEquals("https://coolhandlabs.com/c/acme/workloads/Super-Agent", bySlug.get("url").asText());
+
+        assertEquals("Super-Agent", s.getWorkloadAsync("Super-Agent").join().get("slug").asText());
+        assertEquals("/api/v2/workloads/Super-Agent", api.take().target());
+        s.getWorkload("super-agent");
+        assertEquals("/api/v2/workloads/super-agent", api.take().target());
+        s.getWorkload("a1b2c3");
+        assertEquals("/api/v2/workloads/a1b2c3", api.take().target());
+        s.getWorkload("odd slug/with#chars");
+        assertEquals("/api/v2/workloads/odd%20slug%2Fwith%23chars", api.take().path());
+    }
+
+    @Test
+    void getWorkloadParsesAnOlderServerAndFailsOnNotFound() {
+        api.on("/api/v2/workloads/", FakeServer.json(200, "{\"id\":\"w1\",\"name\":\"Old\"}"));
+        WorkloadService s = new WorkloadService(config());
+        JsonNode old = s.getWorkload("w1");
+        assertEquals("Old", old.get("name").asText());
+        assertTrue(old.path("slug").isMissingNode());
+        assertTrue(old.path("url").isMissingNode());
+        api.take();
+
+        api.on("/api/v2/workloads/", FakeServer.json(200, "{\"id\":\"w1\",\"slug\":null}"));
+        assertTrue(s.getWorkload("w1").get("slug").isNull());
+        api.take();
+
+        api.on("/api/v2/workloads/", FakeServer.json(404, "{\"errors\":{}}"));
+        assertEquals(404, assertThrows(CoolhandHttpException.class, () -> s.getWorkload("nope")).status());
+        api.take();
+    }
+
+    @Test
+    void getWorkloadRejectsABlankIdBeforeAnyRequest() {
+        WorkloadService s = new WorkloadService(config());
+        assertThrows(IllegalArgumentException.class, () -> s.getWorkload(null));
+        assertThrows(IllegalArgumentException.class, () -> s.getWorkload(""));
+        assertThrows(IllegalArgumentException.class, () -> s.getWorkload("   "));
+        assertThrows(IllegalArgumentException.class, () -> s.getWorkload(".."));
+        assertNull(api.poll(Duration.ofMillis(200)));
+    }
+
+    @Test
     void stepTemplates() {
         api.on("/api/v2/step_templates", FakeServer.json(200, "[{\"id\":3}]"));
         StepTemplateService s = new StepTemplateService(config());
