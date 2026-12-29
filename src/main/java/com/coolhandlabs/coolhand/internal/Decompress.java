@@ -5,7 +5,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Constructor;
-import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.zip.GZIPInputStream;
@@ -40,26 +39,36 @@ public final class Decompress {
      *     bytes allow instead of failing on the missing end and logging the compressed bytes as text.
      */
     public static String decompress(byte[] buffer, String encoding, Consumer<String> onWarn, boolean partial) {
+        return decompress(buffer, encoding, onWarn, partial, false);
+    }
+
+    /**
+     * @param truncated the byte cap cut off {@code buffer}, so decoded text (the raw bytes, or what was
+     *     inflated from them) drops a trailing incomplete UTF-8 character instead of logging a stray
+     *     {@code U+FFFD}
+     */
+    public static String decompress(byte[] buffer, String encoding, Consumer<String> onWarn, boolean partial,
+            boolean truncated) {
         if (encoding == null || encoding.isEmpty()) {
-            return utf8(buffer);
+            return utf8(buffer, truncated);
         }
         String enc = JsText.trim(encoding).toLowerCase(Locale.ROOT);
         switch (enc) {
             case "gzip":
             case "x-gzip":
-                return decode(buffer, enc, partial, onWarn, in -> new GZIPInputStream(in));
+                return decode(buffer, enc, partial, truncated, onWarn, in -> new GZIPInputStream(in));
             case "deflate": {
-                String zlib = tryDecode(buffer, partial, in -> new InflaterInputStream(in, new Inflater(false)));
+                String zlib = tryDecode(buffer, partial, truncated, in -> new InflaterInputStream(in, new Inflater(false)));
                 if (zlib != null) {
                     return zlib;
                 }
-                return decode(buffer, enc, partial, onWarn, in -> new InflaterInputStream(in, new Inflater(true)));
+                return decode(buffer, enc, partial, truncated, onWarn, in -> new InflaterInputStream(in, new Inflater(true)));
             }
             case "br":
                 if (BROTLI == null) {
-                    return utf8(buffer);
+                    return utf8(buffer, truncated);
                 }
-                return decode(buffer, enc, partial, onWarn, in -> {
+                return decode(buffer, enc, partial, truncated, onWarn, in -> {
                     try {
                         return (InputStream) BROTLI.newInstance(in);
                     } catch (ReflectiveOperationException e) {
@@ -67,7 +76,7 @@ public final class Decompress {
                     }
                 });
             default:
-                return utf8(buffer);
+                return utf8(buffer, truncated);
         }
     }
 
@@ -75,41 +84,46 @@ public final class Decompress {
         InputStream open(InputStream in) throws IOException;
     }
 
-    private static String decode(byte[] buffer, String enc, boolean partial, Consumer<String> onWarn, Opener opener) {
-        String out = tryDecode(buffer, partial, opener);
+    private static String decode(byte[] buffer, String enc, boolean partial, boolean truncated,
+            Consumer<String> onWarn, Opener opener) {
+        String out = tryDecode(buffer, partial, truncated, opener);
         if (out != null) {
             return out;
         }
         if (onWarn != null) {
             onWarn.accept("⚠️ Decompression failed for encoding '" + enc + "'");
         }
-        return utf8(buffer);
+        return utf8(buffer, truncated);
     }
 
     /** Decoded text, or null on failure (with {@code partial}, whatever decoded before the failure counts). */
-    private static String tryDecode(byte[] buffer, boolean partial, Opener opener) {
+    private static String tryDecode(byte[] buffer, boolean partial, boolean truncated, Opener opener) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] chunk = new byte[16 * 1024];
+        boolean capped = false;
         try (InputStream in = opener.open(new ByteArrayInputStream(buffer))) {
             int n;
             while ((n = in.read(chunk)) > 0) {
                 int room = CappedBuffer.MAX_BYTES - out.size();
                 if (n >= room) {
                     out.write(chunk, 0, room);
+                    // The inflated output reached the cap: treat it as a prefix, which can end mid-character.
+                    capped = true;
                     break;
                 }
                 out.write(chunk, 0, n);
             }
-            return utf8(out.toByteArray());
+            // A truncated compressed stream inflates to a prefix of the body, which can end mid-character too.
+            return utf8(out.toByteArray(), truncated || capped);
         } catch (IOException | RuntimeException e) {
             if (partial && out.size() > 0) {
-                return utf8(out.toByteArray());
+                return utf8(out.toByteArray(), truncated || capped);
             }
             return null;
         }
     }
 
-    private static String utf8(byte[] bytes) {
-        return new String(bytes, StandardCharsets.UTF_8);
+    private static String utf8(byte[] bytes, boolean truncated) {
+        return CappedBuffer.decodeCapturedText(bytes, truncated);
     }
 }

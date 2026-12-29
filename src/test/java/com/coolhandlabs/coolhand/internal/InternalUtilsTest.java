@@ -34,6 +34,64 @@ class InternalUtilsTest {
         assertFalse(exact.isTruncated());
     }
 
+    // "é" is C3 A9, "€" is E2 82 AC, "😀" is F0 9F 98 80.
+    private static byte[] utf8(String s) {
+        return s.getBytes(StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void cappedTextDropsAnIncompleteTrailingCharacterOnlyAfterTruncation() {
+        // The cap cuts the 4-byte emoji after 2 of its bytes.
+        CappedBuffer buffer = new CappedBuffer(7);
+        buffer.push(utf8("ab€😀"));
+        assertTrue(buffer.isTruncated());
+        assertEquals("ab€", buffer.text());
+
+        // Without truncation the bytes decode as they always did.
+        CappedBuffer whole = new CappedBuffer(100);
+        whole.push(utf8("ab€😀"));
+        assertEquals("ab€😀", whole.text());
+
+        // Every cut point of a 2-, 3- and 4-byte character yields no replacement character.
+        byte[] all = utf8("é€😀");
+        for (int cut = 0; cut <= all.length; cut++) {
+            String text = CappedBuffer.decodeCapturedText(Arrays.copyOf(all, cut), true);
+            assertFalse(text.contains("\uFFFD"), "cut at " + cut);
+            assertTrue("é€😀".startsWith(text), "cut at " + cut);
+        }
+    }
+
+    @Test
+    void cappedTextKeepsInvalidBytesAndTheBomAsBefore() {
+        byte[] invalid = {'a', (byte) 0xFF, 'b', (byte) 0xC3};
+        assertEquals("a\uFFFDb", CappedBuffer.decodeCapturedText(invalid, true));
+        assertEquals("a\uFFFDb\uFFFD", CappedBuffer.decodeCapturedText(invalid, false));
+        assertEquals("\uFEFFhi", CappedBuffer.decodeCapturedText(new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF, 'h', 'i'}, true));
+    }
+
+    @Test
+    void decompressDropsAnIncompleteCharacterFromATruncatedBody() throws IOException {
+        byte[] cut = Arrays.copyOf(utf8("{\"a\":\"€\"}"), 7); // ends after the first byte of "€"
+        assertEquals("{\"a\":\"", Decompress.decompress(cut, null, null, false, true));
+        assertEquals("{\"a\":\"\uFFFD", Decompress.decompress(cut, null, null, false, false));
+        assertEquals("{\"a\":\"", Decompress.decompress(cut, "identity", null, false, true));
+        // A gzip stream that is cut too falls back to the raw text, which is trimmed the same way.
+        assertEquals("not gzip ", Decompress.decompress(Arrays.copyOf(utf8("not gzip €"), 10), "gzip", null, false, true));
+    }
+
+    @Test
+    void decompressDropsAnIncompleteCharacterFromAPartialInflatedPrefix() throws IOException {
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < 4000; i++) {
+            text.append("€😀é");
+        }
+        byte[] full = gzip(text.toString());
+        byte[] prefix = Arrays.copyOf(full, full.length / 2);
+        String out = Decompress.decompress(prefix, "gzip", null, true, true);
+        assertTrue(out.length() > 100);
+        assertFalse(out.contains("\uFFFD"));
+    }
+
     private static byte[] gzip(String s) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (GZIPOutputStream gz = new GZIPOutputStream(out)) {

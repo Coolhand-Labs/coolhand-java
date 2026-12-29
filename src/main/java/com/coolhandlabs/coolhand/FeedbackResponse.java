@@ -23,6 +23,9 @@ import java.util.List;
  * @param clientId hashid of the owning client
  * @param collector the collector string recorded
  * @param coolhandFingerprintId fingerprint id
+ * @param referenceNumber short reference number for the report, to quote when following up; {@code null}
+ *     unless the server provides one. The REST API does not return it yet, and the field name is a
+ *     proposal pending the server change (Coolhand-Labs/coolhand#2713), so this is typed-only for now
  * @param warnings validation issues reported while creating the record
  * @param createdPartialId hashid of a partial created with sectional highlighting
  * @param createdAt creation time
@@ -44,11 +47,45 @@ public record FeedbackResponse(
         String clientId,
         String collector,
         String coolhandFingerprintId,
+        String referenceNumber,
         List<String> warnings,
         String createdPartialId,
         String createdAt,
         String updatedAt,
         JsonNode raw) {
+
+    /**
+     * The record as it was before {@link #referenceNumber()} was added, which is {@code null} here.
+     *
+     * @param id feedback hashid
+     * @param llmRequestLogId hashid of the matched log, or {@code null} when it matched none
+     * @param sentiment like, dislike or neutral
+     * @param creatorType human, agent or unknown
+     * @param creatorUniqueId as sent
+     * @param workloadId hashid of the associated workload
+     * @param explanation as sent
+     * @param revisedOutput as sent
+     * @param llmProviderUniqueId as sent
+     * @param originalOutput as sent
+     * @param clientUniqueId as sent
+     * @param clientId hashid of the owning client
+     * @param collector the collector string recorded
+     * @param coolhandFingerprintId fingerprint id
+     * @param warnings validation issues reported while creating the record
+     * @param createdPartialId hashid of a partial created with sectional highlighting
+     * @param createdAt creation time
+     * @param updatedAt update time
+     * @param raw the full JSON response
+     */
+    public FeedbackResponse(String id, String llmRequestLogId, Sentiment sentiment, CreatorType creatorType,
+            String creatorUniqueId, String workloadId, String explanation, String revisedOutput,
+            String llmProviderUniqueId, String originalOutput, String clientUniqueId, String clientId,
+            String collector, String coolhandFingerprintId, List<String> warnings, String createdPartialId,
+            String createdAt, String updatedAt, JsonNode raw) {
+        this(id, llmRequestLogId, sentiment, creatorType, creatorUniqueId, workloadId, explanation, revisedOutput,
+                llmProviderUniqueId, originalOutput, clientUniqueId, clientId, collector, coolhandFingerprintId, null,
+                warnings, createdPartialId, createdAt, updatedAt, raw);
+    }
 
     /** Reads a feedback record from its JSON. */
     public static FeedbackResponse fromJson(JsonNode node) {
@@ -74,6 +111,7 @@ public record FeedbackResponse(
                 Json.text(node, "client_id"),
                 Json.text(node, "collector"),
                 Json.text(node, "coolhand_fingerprint_id"),
+                Json.text(node, "reference_number"),
                 List.copyOf(warnings),
                 Json.text(node, "created_partial_id"),
                 Json.text(node, "created_at"),

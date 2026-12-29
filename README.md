@@ -253,7 +253,7 @@ before the block runs (`IllegalArgumentException`). See
 | `debug(boolean)` | `false` | Verbose logging. Never suppresses submissions (use `dryRun`). |
 | `dryRun(boolean)` | `false` | Skip every write to Coolhand; the payload is logged instead when not silent. |
 | `baseUrl(String)` | `https://coolhandlabs.com` | Self-hosted endpoint. https only, except `http://localhost`, `127.0.0.1`, `[::1]`. |
-| `requestTimeout(Duration)` | 30 s | Timeout for Coolhand API calls (uploads: 10 min). |
+| `requestTimeout(Duration)` | 30 s | Timeout for Coolhand API calls (uploads: 10 min). A response is read at most 50 MiB (error bodies 64 KiB). |
 | `patternsFile(Path)` | bundled | Custom provider patterns, replacing the bundled `api-patterns.json`. |
 | `excludeApiPatterns(List<String>)` | `Coolhand.DEFAULT_EXCLUDE_API_PATTERNS` | URL substrings never captured; see [docs/exclude-patterns.md](docs/exclude-patterns.md). |
 | `captureIdleTimeout(Duration)` | 30 s | A response body unread this long is logged with what was read. |

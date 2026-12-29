@@ -4,7 +4,6 @@ import com.coolhandlabs.coolhand.DeclaredContext;
 import com.coolhandlabs.coolhand.MatchedPattern;
 import com.coolhandlabs.coolhand.internal.CappedBuffer;
 import com.coolhandlabs.coolhand.internal.JsText;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -66,7 +65,7 @@ public final class CaptureSession {
     }
 
     String requestText() {
-        return requestBuffer.size() == 0 ? null : new String(requestBuffer.toByteArray(), StandardCharsets.UTF_8);
+        return requestBuffer.size() == 0 ? null : requestBuffer.text();
     }
 
     /**
