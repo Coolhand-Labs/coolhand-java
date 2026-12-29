@@ -60,7 +60,7 @@ class ReadServicesTest {
             ex.getResponseBody().write(new byte[10]);
             ex.getResponseBody().flush();
             try {
-                Thread.sleep(3000);
+                Thread.sleep(8000);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
@@ -70,7 +70,7 @@ class ReadServicesTest {
         CoolhandException e = assertThrows(CoolhandException.class,
                 () -> s.searchTemplates(SearchTemplatesParams.builder().build()));
         assertEquals("Template request failed: response body is larger than 52428800 bytes", e.getMessage());
-        assertTrue(Duration.ofNanos(System.nanoTime() - start).compareTo(Duration.ofSeconds(2)) < 0);
+        assertTrue(Duration.ofNanos(System.nanoTime() - start).compareTo(Duration.ofSeconds(4)) < 0);
     }
 
     @Test

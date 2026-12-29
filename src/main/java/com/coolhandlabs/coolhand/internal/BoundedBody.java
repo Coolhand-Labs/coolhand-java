@@ -54,10 +54,9 @@ public final class BoundedBody {
         return info -> {
             boolean success = info.statusCode() >= 200 && info.statusCode() < 300;
             if (success && declaredLength(info) > maxBytes) {
-                return new Subscriber(0, true, maxBytes, true);
+                return new Subscriber(REFUSE, true, maxBytes);
             }
-            return success ? new Subscriber(maxBytes, true, maxBytes, false)
-                    : new Subscriber(errorReadLimit, false, maxBytes, false);
+            return success ? new Subscriber(maxBytes, true, maxBytes) : new Subscriber(errorReadLimit, false, maxBytes);
         };
     }
 
@@ -70,21 +69,22 @@ public final class BoundedBody {
         }
     }
 
+    /** A {@code limit} that fails the body before reading any of it (a declared length over the cap). */
+    private static final long REFUSE = -1;
+
     private static final class Subscriber implements HttpResponse.BodySubscriber<byte[]> {
         private final CompletableFuture<byte[]> result = new CompletableFuture<>();
         private final ByteArrayOutputStream out = new ByteArrayOutputStream();
         private final long limit;
         private final boolean failOnOverflow;
         private final int reportedMax;
-        private final boolean refuse;
         private Flow.Subscription subscription;
         private boolean done;
 
-        Subscriber(long limit, boolean failOnOverflow, int reportedMax, boolean refuse) {
+        Subscriber(long limit, boolean failOnOverflow, int reportedMax) {
             this.limit = limit;
             this.failOnOverflow = failOnOverflow;
             this.reportedMax = reportedMax;
-            this.refuse = refuse;
         }
 
         @Override
@@ -95,7 +95,7 @@ public final class BoundedBody {
         @Override
         public void onSubscribe(Flow.Subscription s) {
             subscription = s;
-            if (refuse) {
+            if (limit == REFUSE) {
                 fail(new ResponseTooLargeException(reportedMax));
                 return;
             }

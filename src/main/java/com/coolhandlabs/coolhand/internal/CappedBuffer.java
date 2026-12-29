@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CoderResult;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 
@@ -83,11 +84,15 @@ public final class CappedBuffer {
                 .onMalformedInput(CodingErrorAction.REPLACE)
                 .onUnmappableCharacter(CodingErrorAction.REPLACE);
         ByteBuffer in = ByteBuffer.wrap(bytes);
-        CharBuffer chars = CharBuffer.allocate(bytes.length);
-        // endOfInput=false leaves an incomplete trailing sequence unconsumed in `in`, which is the part dropped.
-        decoder.decode(in, chars, false);
-        chars.flip();
-        return chars.toString();
+        CharBuffer scratch = CharBuffer.allocate(8192);
+        CoderResult result;
+        do {
+            scratch.clear();
+            // endOfInput=false leaves an incomplete trailing sequence unconsumed in `in`: the part dropped.
+            result = decoder.decode(in, scratch, false);
+        } while (result.isOverflow());
+        // Decode the consumed prefix in one go, so the text is built once rather than via a char buffer as big as the body.
+        return new String(bytes, 0, bytes.length - in.remaining(), StandardCharsets.UTF_8);
     }
 
     private void markTruncated() {

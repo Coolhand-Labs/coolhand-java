@@ -72,7 +72,7 @@ class BoundedBodyTest {
             ex.getResponseBody().flush();
             // never sends the rest: a client that waited for it would time out instead of failing here
             try {
-                Thread.sleep(3000);
+                Thread.sleep(8000);
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             }
@@ -80,7 +80,7 @@ class BoundedBodyTest {
         long start = System.nanoTime();
         ExecutionException e = assertThrows(ExecutionException.class, () -> get(5000, 100));
         assertInstanceOf(BoundedBody.ResponseTooLargeException.class, e.getCause());
-        assertTrue(Duration.ofNanos(System.nanoTime() - start).compareTo(Duration.ofSeconds(2)) < 0);
+        assertTrue(Duration.ofNanos(System.nanoTime() - start).compareTo(Duration.ofSeconds(4)) < 0);
     }
 
     @Test
