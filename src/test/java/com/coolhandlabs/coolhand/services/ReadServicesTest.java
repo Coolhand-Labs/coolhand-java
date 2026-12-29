@@ -54,6 +54,38 @@ class ReadServicesTest {
     }
 
     @Test
+    void refusesAResponseWhoseContentLengthIsOverTheCapWithoutReadingIt() {
+        api.on("/api/v2/llm_request_templates", (req, ex) -> {
+            ex.sendResponseHeaders(200, 60L * 1024 * 1024);
+            ex.getResponseBody().write(new byte[10]);
+            ex.getResponseBody().flush();
+            try {
+                Thread.sleep(3000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        TemplateService s = new TemplateService(config());
+        long start = System.nanoTime();
+        CoolhandException e = assertThrows(CoolhandException.class,
+                () -> s.searchTemplates(SearchTemplatesParams.builder().build()));
+        assertEquals("Template request failed: response body is larger than 52428800 bytes", e.getMessage());
+        assertTrue(Duration.ofNanos(System.nanoTime() - start).compareTo(Duration.ofSeconds(2)) < 0);
+    }
+
+    @Test
+    void showsOnlyTheStartOfAHugeErrorBody() {
+        byte[] huge = new byte[300_000];
+        java.util.Arrays.fill(huge, (byte) 'x');
+        api.on("/api/v2/llm_request_templates", FakeServer.raw(500, "text/plain", huge, Map.of()));
+        TemplateService s = new TemplateService(config());
+        CoolhandHttpException e = assertThrows(CoolhandHttpException.class,
+                () -> s.searchTemplates(SearchTemplatesParams.builder().build()));
+        assertEquals(500, e.status());
+        assertTrue(e.getMessage().length() < 2200, "message length " + e.getMessage().length());
+    }
+
+    @Test
     void templatesSearchGetAndUpsert() {
         api.on("/api/v2/llm_request_templates", FakeServer.json(200, "[{\"id\":\"t1\"}]"));
         TemplateService s = new TemplateService(config());

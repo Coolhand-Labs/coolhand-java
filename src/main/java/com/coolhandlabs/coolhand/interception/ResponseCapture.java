@@ -132,7 +132,7 @@ public final class ResponseCapture {
             JsonNode requestBody = BodyParser.parseAndSanitize(session.requestText(), patterns::sanitizeBody,
                     e -> monitor.log().info("⚠️ Request body sanitize failed for call #" + session.id + ": " + e.getMessage()));
             String text = Decompress.decompress(buffer.toByteArray(), header("content-encoding"),
-                    msg -> monitor.log().info(msg), incomplete);
+                    msg -> monitor.log().info(msg), incomplete, buffer.isTruncated());
             JsonNode responseBody = BodyParser.parseAndSanitize(text, patterns::sanitizeBody,
                     e -> monitor.log().info("⚠️ Response body sanitize failed for call #" + session.id + ": " + e.getMessage()));
             CallData callData = new CallData(session.id, session.timestamp, session.method, session.sanitizedUrl,

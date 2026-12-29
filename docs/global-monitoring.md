@@ -44,7 +44,9 @@ Everything else passes straight through: the integration calls the underlying cl
 
 - **Request**: the declared context ([declared-workloads.md](declared-workloads.md)) is snapshotted
   on the calling thread; the body is read once (so it can be logged and sent unchanged) and up to
-  50 MiB of it is kept for the log.
+  50 MiB of it is kept for the log. When that cap cuts the text in the middle of a UTF-8 character,
+  the incomplete character is dropped from the logged copy rather than logged as a stray `�`; the
+  host's own bytes are never changed.
 - **Response**: the body is copied as the host reads it; the host's data is never altered or
   delayed. When the body ends the call is logged in the background (decompressing, parsing and
   redacting off the host's thread).

@@ -55,6 +55,16 @@ class FeedbackServiceTest {
         assertEquals(Sentiment.DISLIKE, r.sentiment());
         assertEquals(CreatorType.HUMAN, r.creatorType());
         assertEquals(java.util.List.of("w"), r.warnings());
+        assertNull(r.referenceNumber());
+    }
+
+    @Test
+    void readsAnOptionalReferenceNumberFromTheResponse() {
+        api.on("/api/v2/llm_request_log_feedbacks", FakeServer.json(201, "{\"id\":\"fb1\",\"reference_number\":\"CH-1042\"}"));
+        FeedbackResponse r = service().createFeedback(LlmRequestLogFeedback.builder()
+                .llmProviderUniqueId("msg_01").sentiment(Sentiment.LIKE).build(), CollectionMethod.MANUAL).orElseThrow();
+        assertEquals("CH-1042", r.referenceNumber());
+        assertEquals("CH-1042", r.raw().get("reference_number").asText());
     }
 
     @Test

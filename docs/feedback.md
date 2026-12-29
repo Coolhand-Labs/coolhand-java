@@ -48,7 +48,9 @@ already have it), `clientUniqueId`, or `originalOutput` (fuzzy match on the outp
 
 The result is the created record: `id`, `llmRequestLogId` (the matched log's hashid, `null` when
 none matched yet), `sentiment`, `creatorType`, `workloadId`, `warnings` and the rest, with the full
-JSON in `raw()`.
+JSON in `raw()`. `referenceNumber()` is an optional short reference for the report: it is populated
+only when the server returns one and is `null` for now, since the REST API does not yet (tracked in
+[Coolhand-Labs/coolhand#2713](https://github.com/Coolhand-Labs/coolhand/issues/2713)).
 
 `createFeedback` never throws for API or network failures: a non-2xx response, a timeout, a body
 that is not JSON, or a dry run all give `Optional.empty()` (the failure is logged at `ERROR`, the

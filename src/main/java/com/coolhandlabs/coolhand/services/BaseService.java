@@ -5,6 +5,7 @@ import com.coolhandlabs.coolhand.CoolhandException;
 import com.coolhandlabs.coolhand.CoolhandHttpException;
 import com.coolhandlabs.coolhand.Pagination;
 import com.coolhandlabs.coolhand.Version;
+import com.coolhandlabs.coolhand.internal.BoundedBody;
 import com.coolhandlabs.coolhand.internal.EntityKeys;
 import com.coolhandlabs.coolhand.internal.JsText;
 import com.coolhandlabs.coolhand.internal.Json;
@@ -256,7 +257,7 @@ public abstract class BaseService {
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
                     .build();
-            return http.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+            return http.sendAsync(request, BoundedBody.handler())
                     .thenApply(response -> parseJsonResponse(response, successMessage))
                     .exceptionally(error -> {
                         Log.error("❌ Request error: " + describeError(unwrap(error)));
@@ -268,19 +269,20 @@ public abstract class BaseService {
         }
     }
 
-    private Optional<JsonNode> parseJsonResponse(HttpResponse<String> response, String successMessage) {
+    private Optional<JsonNode> parseJsonResponse(HttpResponse<byte[]> response, String successMessage) {
         int status = response.statusCode();
+        String body = new String(response.body(), StandardCharsets.UTF_8);
         if (status >= 200 && status < 300) {
             JsonNode parsed;
             try {
-                parsed = Json.parse(response.body());
+                parsed = Json.parse(body);
             } catch (IOException e) {
                 throw new CompletionException(e);
             }
             log.info(successMessage);
             return Optional.ofNullable(parsed);
         }
-        Log.error("❌ Request failed: " + status + " - " + excerpt(response.body()));
+        Log.error("❌ Request failed: " + status + " - " + excerpt(body));
         return Optional.empty();
     }
 
@@ -302,7 +304,7 @@ public abstract class BaseService {
                     .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                     .POST(HttpRequest.BodyPublishers.ofByteArray(body))
                     .build();
-            return http.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+            return http.sendAsync(request, BoundedBody.handler())
                     .thenApply(response -> parseJsonResponse(response, successMessage))
                     .exceptionally(error -> {
                         Log.error("❌ Request error: " + describeError(unwrap(error)));
@@ -325,7 +327,7 @@ public abstract class BaseService {
      * a non-2xx response and {@link CoolhandException} on a network failure or redirect.
      */
     protected CompletableFuture<RawResponse> fetchWithHeaders(HttpRequest request, String errorPrefix) {
-        return send(request, HttpResponse.BodyHandlers.ofByteArray(), errorPrefix).thenApply(response -> {
+        return send(request, BoundedBody.handler(), errorPrefix).thenApply(response -> {
             String text = new String(response.body(), StandardCharsets.UTF_8);
             checkStatus(response.statusCode(), text, errorPrefix);
             return new RawResponse(text, response.headers(), response.statusCode());
@@ -334,7 +336,7 @@ public abstract class BaseService {
 
     /** Like {@link #fetchWithHeaders}, but returns raw bytes (for file downloads). */
     protected CompletableFuture<BytesResponse> fetchBytes(HttpRequest request, String errorPrefix) {
-        return send(request, HttpResponse.BodyHandlers.ofByteArray(), errorPrefix).thenApply(response -> {
+        return send(request, BoundedBody.handler(), errorPrefix).thenApply(response -> {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 checkStatus(response.statusCode(), new String(response.body(), StandardCharsets.UTF_8), errorPrefix);
             }
